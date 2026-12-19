@@ -1,0 +1,5 @@
+game/.godot/
+bridge/**/bin/
+bridge/**/obj/
+build/
+*.tmp

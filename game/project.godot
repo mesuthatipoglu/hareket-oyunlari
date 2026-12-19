@@ -1,0 +1,41 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Hareket Oyunları"
+config/description="Kinect v2 ile çocuklar için hareket oyunları"
+run/main_scene="res://scenes/boot.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+config/icon="res://icon.svg"
+
+[autoload]
+
+Config="*res://core/config.gd"
+Kinect="*res://core/kinect/kinect_input.gd"
+Audio="*res://core/audio/audio_manager.gd"
+Games="*res://core/game_manager.gd"
+Overlay="*res://core/ui/overlay.tscn"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/mode=3
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/vsync/vsync_mode=1
+
+[gui]
+
+theme/custom="res://core/ui/theme.tres"
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2
+anti_aliasing/quality/screen_space_aa=1
+textures/canvas_textures/default_texture_filter=1
