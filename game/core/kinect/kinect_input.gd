@@ -107,9 +107,10 @@ func camera_bridge_cmd() -> Array:
 	if camera_python != "":
 		var dev_script := ProjectSettings.globalize_path("res://").path_join("../bridge/CameraBridge/camera_bridge.py")
 		return [camera_python, script if FileAccess.file_exists(script) else dev_script]
-	var py := dir.path_join("python/pythonw.exe")
-	if FileAccess.file_exists(py) and FileAccess.file_exists(script):
-		return [py, script]
+	for rel: String in ["python/pythonw.exe", "python/Scripts/pythonw.exe"]:
+		var py := dir.path_join(rel)
+		if FileAccess.file_exists(py) and FileAccess.file_exists(script):
+			return [py, script]
 	return []
 
 
