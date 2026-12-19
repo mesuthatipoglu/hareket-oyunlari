@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GameInfo" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/game_info.gd" id="1"]
+
+[ext_resource type="Texture2D" path="res://games/balon_patlat/icon.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "balon_patlat"
+title = "Balon Patlat"
+description = "Renkli balonlara elinle dokun, patlat!"
+how_to_play = "Balonlar yukarı uçuyor. Ellerinle dokun ve patlat! Söylenen rengi bul, bulutlara dokunma."
+scene = "res://games/balon_patlat/balon_patlat.tscn"
+color = Color(1, 0.365, 0.561, 1)
+icon = ExtResource("2")
+order = 30
+max_level = 10
