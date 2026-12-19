@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GameInfo" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/game_info.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/kaleci/icon.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "kaleci"
+title = "Minik Kaleci"
+description = "Kaleci ol, topları elinle tut!"
+how_to_play = "Kale senin! Toplar sana doğru gelir. Ellerinle topu durdur. Sarı halkaya dikkat et, top orada gelecek!"
+scene = "res://games/kaleci/kaleci.tscn"
+color = Color(0.24, 0.86, 0.52, 1)
+icon = ExtResource("2")
+order = 40
+max_level = 10
