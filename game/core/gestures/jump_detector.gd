@@ -20,6 +20,10 @@ func update(b: BodyState, dt: float) -> bool:
 	if not b.tracked or not b.has_baseline:
 		return false
 	var rise := b.hip_rise() / b.height
+	# Noise-aware thresholds (webcams jitter more than the Kinect).
+	var nf := b.noise / b.height
+	var rf := maxf(rise_frac, nf * 1.6)
+	var brf := maxf(big_rise_frac, nf * 2.6)
 	var vy := b.velocity[KJ.SPINE_BASE].y
 	if airborne:
 		if rise < 0.02 and _cooldown <= 0.0:
@@ -29,8 +33,8 @@ func update(b: BodyState, dt: float) -> bool:
 		return false
 	var feet := b.feet_rise() / b.height
 	# Small hops: both hips and feet clearly up and moving upwards.
-	var hop := rise > rise_frac * 0.7 and feet > rise_frac * 0.7 and vy > min_speed * 0.8
-	if (rise > rise_frac and vy > min_speed) or rise > big_rise_frac or hop:
+	var hop := rise > rf * 0.7 and feet > rf * 0.7 and vy > min_speed * 0.8
+	if (rise > rf and vy > min_speed) or (rise > brf and vy > 0.1) or hop:
 		airborne = true
 		_cooldown = 0.3
 		jumped.emit()

@@ -9,12 +9,12 @@ signal triggered
 var hold_time := 2.0
 var progress := 0.0
 ## Max distance between the wrists, as a fraction of height.
-var together_frac := 0.25
+var together_frac := 0.18
 var _fired := false
 var _grace := 0.0
 
 
-static func pose_ok(b: BodyState, together_frac := 0.25) -> bool:
+static func pose_ok(b: BodyState, together_frac := 0.18) -> bool:
 	if not b.tracked or not b.has_baseline:
 		return false
 	for j in [KJ.WRIST_L, KJ.WRIST_R, KJ.HEAD]:

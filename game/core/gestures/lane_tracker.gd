@@ -19,24 +19,27 @@ func update(b: BodyState, dt: float) -> int:
 	if not b.tracked or not b.has_baseline:
 		return lane
 	var o := b.lateral_offset() / b.height
+	# Widen the dead zone for noisy sources.
+	var enter := maxf(enter_frac, (0.035 + 3.0 * b.noise) / b.height)
+	var exit := maxf(exit_frac, enter * 0.5)
 	var new_lane := lane
 	match lane:
 		0:
-			if o < -enter_frac:
+			if o < -enter:
 				new_lane = -1
-			elif o > enter_frac:
+			elif o > enter:
 				new_lane = 1
 		-1:
-			if o > enter_frac:
+			if o > enter:
 				new_lane = 1
-			elif o > -exit_frac:
+			elif o > -exit:
 				new_lane = 0
 		1:
-			if o < -enter_frac:
+			if o < -enter:
 				new_lane = -1
-			elif o < exit_frac:
+			elif o < exit:
 				new_lane = 0
-	if drift_correction and new_lane == 0 and absf(o) < exit_frac * 0.8 and not b.center_locked:
+	if drift_correction and new_lane == 0 and absf(o) < exit * 0.8 and not b.center_locked:
 		b.center_x = lerpf(b.center_x, b.joints[KJ.SPINE_BASE].x, clampf(dt * 0.15, 0.0, 1.0))
 	if new_lane != lane:
 		lane = new_lane

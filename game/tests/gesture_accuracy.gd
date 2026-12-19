@@ -9,6 +9,9 @@ const KinectInputScript := preload("res://core/kinect/kinect_input.gd")
 
 var results := {}  # gesture -> {"expected": n, "hit": n, "false": n}
 var log_lines: PackedStringArray = []
+var debug_jump := false
+var debug_from := 0.0
+var debug_to := 0.0
 
 
 func _stat(name: String) -> Dictionary:
@@ -19,12 +22,15 @@ func _stat(name: String) -> Dictionary:
 
 ## Runs `child` through its queue inside a private KinectInput and records detector events
 ## with timestamps. Returns Array of [time, event].
-func _simulate(host: Node, child: VirtualChild, extra_time := 0.5) -> Array:
+func _simulate(host: Node, child: VirtualChild, sensors: Array = [], webcam_primary := false, extra_time := 0.5) -> Array:
 	var ki: Node = KinectInputScript.new()
 	ki.port = 0
 	host.add_child(ki)
 	ki.set_process(false)
-	ki.use_script_child(child)
+	ki.use_script_child(child, sensors)
+	if webcam_primary:
+		ki.sim_primary_floor = false
+		ki.sim_primary_z_scale = 1.1
 	var lane := LaneTracker.new()
 	var jump := JumpDetector.new()
 	var crouch := CrouchDetector.new()
@@ -45,6 +51,8 @@ func _simulate(host: Node, child: VirtualChild, extra_time := 0.5) -> Array:
 		if l != last_lane:
 			events.append([t, "lane%d" % l])
 			last_lane = l
+		if debug_jump and b.has_baseline and t > debug_from and t < debug_to:
+			print("t=%.2f rise=%.3f vy=%.2f feet=%.3f noise=%.4f H=%.2f" % [t, b.hip_rise(), b.velocity[KJ.SPINE_BASE].y, b.feet_rise(), b.noise, b.height])
 		if jump.update(b, dt):
 			events.append([t, "jump"])
 		var c := crouch.update(b, dt)
@@ -78,7 +86,9 @@ func _seg(segs: Array, child: VirtualChild, t: float, n: int, tag: String, expec
 	return t + dur
 
 
-func run(host: Node, trials := 60, seed := 12345) -> Dictionary:
+## mode: "kinect" (Kinect only), "webcam" (one webcam-like source), "fused" (Kinect + webcam),
+## "two_webcams".
+func run(host: Node, trials := 60, seed := 12345, mode := "kinect") -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	for trial in trials:
@@ -98,7 +108,8 @@ func run(host: Node, trials := 60, seed := 12345) -> Dictionary:
 		t = _seg(segs, child.step_to(home, 0.4).idle(0.8), t, 2, "back_c", "lane0")
 		t = _seg(segs, child.step_to(home - step, rng.randf_range(0.25, 0.5)).idle(0.8), t, 2, "step_l", "lane-1")
 		t = _seg(segs, child.step_to(home, 0.4).idle(1.0), t, 2, "back_c2", "lane0")
-		var jh := rng.randf_range(0.05, 0.14)
+		# Webcams cannot measure depth, so very small hops are not reliable there: test real jumps.
+		var jh := rng.randf_range(0.05, 0.14) if mode in ["kinect", "fused"] else rng.randf_range(0.08, 0.16)
 		t = _seg(segs, child.jump(jh, rng.randf_range(0.4, 0.6)).idle(0.8), t, 2, "jump(%.2fm)" % jh, "jump")
 		t = _seg(segs, child.crouch(rng.randf_range(0.55, 0.9), rng.randf_range(0.4, 1.0), rng.randf_range(0.2, 0.35)).idle(0.8), t, 2, "crouch", "crouch")
 		t = _seg(segs, child.fidget(3.0), t, 1, "fidget", "")
@@ -106,7 +117,19 @@ func run(host: Node, trials := 60, seed := 12345) -> Dictionary:
 		t = _seg(segs, child.wave(2.0, 1.0 if rng.randf() < 0.5 else -1.0), t, 1, "wave", "")
 		t = _seg(segs, child.hands_up_apart(2.5).idle(0.6), t, 2, "hands_apart", "")
 		t = _seg(segs, child.hands_together_up(2.6).idle(0.5), t, 2, "exit", "exit")
-		var events := _simulate(host, child)
+		var sensors: Array = []
+		match mode:
+			"webcam", "two_webcams":
+				# Webcam-like: noisier, depth estimated (scale error), no measured floor.
+				child.noise *= 2.0
+				child.rig.sensor_tilt_deg = rng.randf_range(-8.0, 8.0)
+			"fused":
+				sensors = [{"src": "cam0", "height": rng.randf_range(0.5, 1.3), "tilt": 0.0, "x": rng.randf_range(-0.6, 0.6),
+					"noise": child.noise * 2.0, "z_scale": rng.randf_range(0.85, 1.15), "floor": false}]
+		if mode == "two_webcams":
+			sensors = [{"src": "cam1", "height": rng.randf_range(0.5, 1.3), "tilt": 0.0, "x": rng.randf_range(-0.6, 0.6),
+				"noise": child.noise, "z_scale": rng.randf_range(0.85, 1.15), "floor": false}]
+		var events := _simulate(host, child, sensors, mode in ["webcam", "two_webcams"])
 		# Score: each expected event must occur exactly once in its segment; any other events are false.
 		var used := {}
 		for s in segs:

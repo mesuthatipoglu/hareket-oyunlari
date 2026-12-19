@@ -1,55 +1,65 @@
 extends Node
-## Autoload "Kinect": the single entry point for body input.
+## Autoload "Kinect": the single entry point for body input, whatever the camera.
 ##
-## Sources:
-##   udp    – live data from KinectBridge.exe (started automatically on Windows if found)
-##   sim    – keyboard/mouse simulator (no camera needed)
-##   replay – a .jsonl recording made with `KinectBridge.exe --record file.jsonl`
-##   script – driven by a VirtualChild from code (tests)
+## Live sources (chosen in Settings, see Config):
+##   kinect – KinectBridge.exe (Kinect v2), started automatically on Windows
+##   camN   – CameraBridge (webcam N, MediaPipe Pose), started automatically
+## Several live sources are fused into one body (see _fuse).
 ##
-## Command line (after `--`):  --sim   --replay=path.jsonl   --port=7777   --no-bridge
-## Keys: F2 toggles the simulator at any time.
+## Other modes:
+##   SIM    – keyboard/mouse simulator (F2 toggles), no camera needed
+##   REPLAY – a .jsonl recording (`--replay=path`)
+##   SCRIPT – driven by a VirtualChild from code (tests)
+##
+## Command line (after `--`):  --sim  --replay=path.jsonl  --port=7777  --no-bridge
+##                             --camera-python=/path/to/python  (dev: run CameraBridge with this Python)
 
 signal player_found
 signal player_lost
 signal sensor_status_changed(available: bool)
 signal source_changed(source_name: String)
 
-enum Source { UDP, SIM, REPLAY, SCRIPT }
+enum Source { LIVE, SIM, REPLAY, SCRIPT }
 
-var source := Source.UDP
+var source := Source.LIVE
 var port := 7777
-## The active player's body (always valid object; check body.tracked).
+## The active player's body (always a valid object; check body.tracked).
 var body := BodyState.new()
-## All bodies of the last frame in world space: Array[Dictionary{id, joints}]
+## All bodies of the primary source's last frame in world space: Array[{id, joints}]
 var all_bodies: Array = []
 var sensor_available := false
-var last_packet_time := -100.0
-## Floor plane in camera space as (a,b,c,d); null if never seen.
-var floor_plane = null
-## Virtual child used by SIM / SCRIPT sources.
+## Names of live sources that delivered data in the last 2 s, e.g. ["kinect", "cam0"].
+var active_sources: PackedStringArray = []
+## Virtual child used by SIM / SCRIPT modes.
 var sim_child := VirtualChild.new(1.15, 7)
+## Extra virtual sensors for SIM/SCRIPT (fusion tests): [{src, height, tilt, x, noise, z_scale, floor}]
+var extra_sensors: Array = []
+## Source weights for fusion (webcams default to 0.7).
+var source_weight := {"kinect": 1.0}
+var camera_python := ""
+## SIM/SCRIPT: make the main virtual sensor behave like a webcam (no floor, depth scale error).
+var sim_primary_floor := true
+var sim_primary_z_scale := 1.0
 
 var _udp := PacketPeerUDP.new()
-var _bridge_pid := -1
+var _pids: Array[int] = []
 var _replay_lines: PackedStringArray = []
 var _replay_idx := 0
 var _replay_t0 := 0.0
 var _replay_clock := 0.0
 var _time := 0.0
 var _lost_timer := 0.0
-var _pending: Dictionary = {}
 var _sim_accum := 0.0
-var _stage_basis := Basis.IDENTITY
-var _stage_offset := 0.0
+var _last_fuse_time := 0.0
+## Per source: {"packet", "time", "seen", "basis", "offset", "align", "aligned", "body_id"}
+var _src := {}
 
 
 func _ready() -> void:
 	process_priority = -100  # update before any game logic
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var args := OS.get_cmdline_user_args()
-	var want_bridge := true
-	for a in args:
+	var want_bridges := true
+	for a in OS.get_cmdline_user_args():
 		if a == "--sim":
 			source = Source.SIM
 		elif a.begins_with("--replay="):
@@ -57,59 +67,120 @@ func _ready() -> void:
 		elif a.begins_with("--port="):
 			port = int(a.substr(7))
 		elif a == "--no-bridge":
-			want_bridge = false
-	_udp.bind(port, "127.0.0.1")
-	if want_bridge and source == Source.UDP:
-		_start_bridge()
+			want_bridges = false
+		elif a.begins_with("--camera-python="):
+			camera_python = a.substr(16)
+	if port > 0:
+		_udp.bind(port, "127.0.0.1")
+	if want_bridges and source == Source.LIVE and port > 0:
+		start_bridges.call_deferred()
 
 
 func _exit_tree() -> void:
-	_stop_bridge()
+	stop_bridges()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_stop_bridge()
+		stop_bridges()
 
 
-# --- Bridge process --------------------------------------------------------------------
+# --- Bridge processes ------------------------------------------------------------------
 
-func _bridge_path() -> String:
-	var dir := OS.get_executable_path().get_base_dir()
-	for p in [dir.path_join("KinectBridge/KinectBridge.exe"), dir.path_join("KinectBridge.exe")]:
-		if FileAccess.file_exists(p):
-			return p
-	return ""
+func _app_dir() -> String:
+	if OS.has_feature("editor"):
+		return ProjectSettings.globalize_path("res://").path_join("../build/windows")
+	return OS.get_executable_path().get_base_dir()
 
 
-func _start_bridge() -> void:
-	if OS.get_name() != "Windows":
-		return
-	var path := _bridge_path()
-	if path == "":
-		push_warning("KinectBridge.exe bulunamadı; simülatör için F2.")
-		return
-	_bridge_pid = OS.create_process(path, ["--port", str(port), "--quiet"], false)
+func kinect_bridge_path() -> String:
+	var p := _app_dir().path_join("KinectBridge/KinectBridge.exe")
+	return p if FileAccess.file_exists(p) else ""
 
 
-func _stop_bridge() -> void:
-	if _bridge_pid > 0:
-		OS.kill(_bridge_pid)
-		_bridge_pid = -1
+## Returns [python_executable, script_path] or [] if CameraBridge is not available.
+func camera_bridge_cmd() -> Array:
+	var dir := _app_dir().path_join("CameraBridge")
+	var script := dir.path_join("camera_bridge.py")
+	if camera_python != "":
+		var dev_script := ProjectSettings.globalize_path("res://").path_join("../bridge/CameraBridge/camera_bridge.py")
+		return [camera_python, script if FileAccess.file_exists(script) else dev_script]
+	var py := dir.path_join("python/pythonw.exe")
+	if FileAccess.file_exists(py) and FileAccess.file_exists(script):
+		return [py, script]
+	return []
 
 
-# --- Source control -------------------------------------------------------------------
+func start_bridges() -> void:
+	stop_bridges()
+	var cfg := get_node_or_null("/root/Config")
+	var use_kinect: bool = cfg.use_kinect if cfg else true
+	var cams: Array = cfg.cameras if cfg else []
+	if use_kinect and OS.get_name() == "Windows":
+		var kp := kinect_bridge_path()
+		if kp != "":
+			_pids.append(OS.create_process(kp, ["--port", str(port), "--quiet"], false))
+		else:
+			push_warning("KinectBridge.exe bulunamadı.")
+	if not cams.is_empty():
+		var cmd := camera_bridge_cmd()
+		if cmd.is_empty():
+			push_warning("CameraBridge bulunamadı.")
+		else:
+			var ids: PackedStringArray = []
+			for c in cams:
+				ids.append(str(c))
+			var hfov: float = cfg.camera_hfov if cfg else 70.0
+			_pids.append(OS.create_process(cmd[0], [cmd[1], "--cams", ",".join(ids),
+				"--port", str(port), "--hfov", str(hfov)], false))
+	_src.clear()
+
+
+func stop_bridges() -> void:
+	for pid in _pids:
+		if pid > 0:
+			OS.kill(pid)
+	_pids.clear()
+
+
+## Lists webcams via CameraBridge (blocking, ~1-3 s; call from a thread). Returns [{index, name}].
+func list_cameras() -> Array:
+	var cmd := camera_bridge_cmd()
+	if cmd.is_empty():
+		return []
+	var out: Array = []
+	OS.execute(cmd[0], [cmd[1], "--list"], out, true)
+	for chunk in out:
+		for line in str(chunk).split("\n"):
+			var parsed = JSON.parse_string(line.strip_edges())
+			if typeof(parsed) == TYPE_ARRAY:
+				return parsed
+	return []
+
+
+# --- Mode control ---------------------------------------------------------------------
 
 func set_source(s: Source) -> void:
 	if s == source:
 		return
 	source = s
 	_lose_player()
+	_src.clear()
 	source_changed.emit(source_name())
 
 
 func source_name() -> String:
-	return ["Kinect", "Simülatör", "Kayıt", "Test"][source]
+	match source:
+		Source.SIM:
+			return "Simülatör"
+		Source.REPLAY:
+			return "Kayıt"
+		Source.SCRIPT:
+			return "Test"
+	var names: PackedStringArray = []
+	for s in active_sources:
+		names.append("Kinect" if s == "kinect" else "Kamera " + str(int(s.substr(3)) + 1))
+	return " + ".join(names) if not names.is_empty() else "Kamera yok"
 
 
 func load_replay(path: String) -> bool:
@@ -122,11 +193,22 @@ func load_replay(path: String) -> bool:
 	_replay_clock = 0.0
 	_replay_t0 = -1.0
 	source = Source.REPLAY
+	_src.clear()
 	return true
 
 
 func is_simulated() -> bool:
-	return source != Source.UDP
+	return source != Source.LIVE
+
+
+## Tests: drive the input with a VirtualChild instead of a sensor.
+func use_script_child(child: VirtualChild, sensors: Array = []) -> void:
+	sim_child = child
+	extra_sensors = sensors
+	source = Source.SCRIPT
+	_lose_player()
+	_src.clear()
+	_sim_accum = 0.0
 
 
 # --- Per-frame update -----------------------------------------------------------------
@@ -136,7 +218,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == null:
 		return
 	if k.pressed and not k.echo and k.keycode == KEY_F2:
-		set_source(Source.UDP if source == Source.SIM else Source.SIM)
+		set_source(Source.LIVE if source == Source.SIM else Source.SIM)
 		get_viewport().set_input_as_handled()
 
 
@@ -147,79 +229,132 @@ func _process(dt: float) -> void:
 ## Advances input by dt. Called every frame by _process; tests call it directly.
 func step(dt: float) -> void:
 	_time += dt
-	var packet: Dictionary = {}
+	var got := false
 	match source:
-		Source.UDP:
-			packet = _poll_udp()
+		Source.LIVE:
+			got = _poll_udp()
 		Source.SIM:
 			_drive_sim_from_keyboard()
-			packet = _sim_packet(dt)
+			got = _sim_packets(dt)
 		Source.SCRIPT:
-			packet = _sim_packet(dt)
+			got = _sim_packets(dt)
 		Source.REPLAY:
-			packet = _poll_replay(dt)
-	if not packet.is_empty():
-		_consume(packet, dt)
+			got = _poll_replay(dt)
+	_refresh_active()
+	if got:
+		_fuse()
 	else:
 		_lost_timer += dt
 		if body.tracked and _lost_timer > 0.6:
 			_lose_player()
-	var avail: bool = source != Source.UDP or (_time - last_packet_time < 2.0 and _pending.get("sensor", false))
+	var avail: bool = source != Source.LIVE or not active_sources.is_empty()
 	if avail != sensor_available:
 		sensor_available = avail
 		sensor_status_changed.emit(avail)
 
 
-func _poll_udp() -> Dictionary:
-	var latest := {}
+func _store(p: Dictionary) -> void:
+	var name: String = p["src"]
+	if not _src.has(name):
+		_src[name] = {"packet": {}, "time": -100.0, "seen": -100.0, "basis": Basis.IDENTITY,
+			"offset": 0.9, "align": Vector3.ZERO, "aligned": false, "body_id": ""}
+	var s: Dictionary = _src[name]
+	s["seen"] = _time
+	if p["heartbeat"]:
+		return
+	s["packet"] = p
+	s["time"] = _time
+	var fl = p.get("floor")
+	if fl != null:
+		var up := Vector3(fl.x, fl.y, fl.z).normalized()
+		var fwd := (Vector3(0, 0, 1) - up * up.z).normalized()
+		var right := up.cross(fwd).normalized()
+		s["basis"] = Basis(right, up, fwd).transposed()
+		s["offset"] = fl.w
+
+
+func _refresh_active() -> void:
+	var names: PackedStringArray = []
+	for k in _src.keys():
+		if _time - float(_src[k]["seen"]) < 2.0:
+			names.append(k)
+	names.sort()
+	if names != active_sources:
+		active_sources = names
+		source_changed.emit(source_name())
+
+
+func _poll_udp() -> bool:
+	var got := false
 	while _udp.get_available_packet_count() > 0:
-		var txt := _udp.get_packet().get_string_from_utf8()
-		var p := BodyFrame.parse_packet(txt)
+		var p := BodyFrame.parse_packet(_udp.get_packet().get_string_from_utf8())
 		if p.is_empty():
 			continue
-		last_packet_time = _time
-		_pending = p
+		_store(p)
 		if not p["heartbeat"]:
-			latest = p
-	return latest
+			got = true
+	return got
 
 
-func _sim_packet(dt: float) -> Dictionary:
+func _sim_packets(dt: float) -> bool:
 	# Kinect delivers 30 frames per second; mimic that cadence.
 	_sim_accum += dt
 	sim_child.advance(dt)
 	if _sim_accum < 1.0 / 30.0:
-		return {}
-	var frame_dt := _sim_accum
+		return false
 	_sim_accum = 0.0
-	var p := {"t": int(_time * 1000), "sensor": true, "heartbeat": false,
-		"floor": sim_child.rig.floor_plane(), "bodies": [sim_child.frame()], "dt": frame_dt}
-	_pending = p
-	return p
+	var rig := sim_child.rig
+	var main_frame := sim_child.frame()
+	if sim_primary_z_scale != 1.0:
+		for i in KJ.COUNT:
+			main_frame.joints[i].z *= sim_primary_z_scale
+	_store({"src": "kinect", "t": int(_time * 1000), "sensor": true, "heartbeat": false,
+		"floor": rig.floor_plane() if sim_primary_floor else null, "bodies": [main_frame]})
+	if not extra_sensors.is_empty():
+		var keep := [rig.sensor_height, rig.sensor_tilt_deg, rig.sensor_x, sim_child.noise]
+		for es: Dictionary in extra_sensors:
+			rig.sensor_height = es.get("height", keep[0])
+			rig.sensor_tilt_deg = es.get("tilt", keep[1])
+			rig.sensor_x = es.get("x", keep[2])
+			sim_child.noise = es.get("noise", keep[3])
+			var fr := sim_child.frame()
+			fr.id = str(es["src"]) + "-1"
+			# Webcams estimate depth from body size: model that as a per-source scale error.
+			var zs: float = es.get("z_scale", 1.0)
+			for i in KJ.COUNT:
+				fr.joints[i].z *= zs
+			var with_floor: bool = es.get("floor", true)
+			_store({"src": es["src"], "t": int(_time * 1000), "sensor": true, "heartbeat": false,
+				"floor": rig.floor_plane() if with_floor else null, "bodies": [fr]})
+		rig.sensor_height = keep[0]
+		rig.sensor_tilt_deg = keep[1]
+		rig.sensor_x = keep[2]
+		sim_child.noise = keep[3]
+	return true
 
 
-func _poll_replay(dt: float) -> Dictionary:
+func _poll_replay(dt: float) -> bool:
 	if _replay_lines.is_empty():
-		return {}
+		return false
 	_replay_clock += dt
-	var latest := {}
+	var got := false
 	while _replay_idx < _replay_lines.size():
 		var p := BodyFrame.parse_packet(_replay_lines[_replay_idx])
-		if p.is_empty():
+		if p.is_empty() or p["heartbeat"]:
 			_replay_idx += 1
 			continue
 		if _replay_t0 < 0.0:
 			_replay_t0 = p["t"] / 1000.0
 		if p["t"] / 1000.0 - _replay_t0 > _replay_clock:
 			break
-		latest = p
+		_store(p)
+		got = true
 		_replay_idx += 1
 	if _replay_idx >= _replay_lines.size():
 		_replay_idx = 0
 		_replay_clock = 0.0
-	if not latest.is_empty():
-		_pending = latest
-	return latest
+		_replay_t0 = -1.0
+	return got
 
 
 func _drive_sim_from_keyboard() -> void:
@@ -239,86 +374,123 @@ func _drive_sim_from_keyboard() -> void:
 	c.flapping = Input.is_key_pressed(KEY_F)
 	# Mouse controls the right hand while it is inside the window (G lowers the hand).
 	var vp := get_viewport()
+	c.mouse_hand = null
 	if vp != null and not Input.is_key_pressed(KEY_G):
 		var m := vp.get_mouse_position() / vp.get_visible_rect().size
 		if m.x >= 0.0 and m.x <= 1.0 and m.y >= 0.0 and m.y <= 1.0:
 			c.mouse_hand = HandCursor.screen_to_right_hand_offset(m, h)
-		else:
-			c.mouse_hand = null
-	else:
-		c.mouse_hand = null
 
 
-func _consume(p: Dictionary, dt: float) -> void:
-	var fl = p.get("floor")
-	if fl != null:
-		_set_floor(fl)
-	_lost_timer = 0.0
-	var bodies: Array = p["bodies"]
-	all_bodies.clear()
+# --- Fusion ---------------------------------------------------------------------------
+
+func _to_world(s: Dictionary, cam: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	out.resize(cam.size())
+	var basis: Basis = s["basis"]
+	var off: float = s["offset"]
+	for i in cam.size():
+		var w := basis * cam[i]
+		w.y += off
+		out[i] = w
+	return out
+
+
+## Picks the player's body in one source: the same id as before, else the one nearest the centre.
+func _pick(s: Dictionary) -> BodyFrame:
 	var best: BodyFrame = null
 	var best_score := INF
-	for b: BodyFrame in bodies:
-		var w := _to_world(b.joints)
-		all_bodies.append({"id": b.id, "joints": w})
-		var hip := w[KJ.SPINE_BASE]
-		# Prefer the current player; otherwise the one closest to the centre at a good distance.
+	for b: BodyFrame in s["packet"].get("bodies", []):
+		var hip := b.joints[KJ.SPINE_BASE]
 		var score := absf(hip.x) * 2.0 + absf(hip.z - 2.4)
-		if body.tracked and b.id == body.id:
+		if b.id == s["body_id"]:
 			score = -1.0
 		if score < best_score:
 			best_score = score
 			best = b
-	if best == null:
+	if best != null:
+		s["body_id"] = best.id
+	return best
+
+
+func _fuse() -> void:
+	var dt := clampf(_time - _last_fuse_time, 1.0 / 120.0, 0.25)
+	_last_fuse_time = _time
+	# Sources with recent data, the Kinect first (it measures depth, so it is the reference).
+	var names: Array = []
+	for k in _src.keys():
+		if _time - float(_src[k]["time"]) < 0.25:
+			names.append(k)
+	names.sort()
+	if names.has("kinect"):
+		names.erase("kinect")
+		names.push_front("kinect")
+	var picks := []  # [name, BodyFrame, world joints]
+	for n in names:
+		var b := _pick(_src[n])
+		if b != null:
+			picks.append([n, b, _to_world(_src[n], b.joints)])
+	if picks.is_empty():
 		if body.tracked:
 			_lost_timer += dt
 			if _lost_timer > 0.6:
 				_lose_player()
 		return
-	var frame_dt: float = p.get("dt", dt)
-	if not body.tracked or best.id != body.id:
+	_lost_timer = 0.0
+	var primary: String = picks[0][0]
+	var pb: BodyFrame = picks[0][1]
+	var pw: PackedVector3Array = picks[0][2]
+	all_bodies.clear()
+	for b: BodyFrame in _src[primary]["packet"].get("bodies", []):
+		all_bodies.append({"id": b.id, "joints": _to_world(_src[primary], b.joints)})
+
+	var fused := pw
+	var states := pb.states.duplicate()
+	if picks.size() > 1:
+		fused = PackedVector3Array()
+		fused.resize(KJ.COUNT)
+		var wsum := PackedFloat32Array()
+		wsum.resize(KJ.COUNT)
+		for pk in picks:
+			var name: String = pk[0]
+			var bf: BodyFrame = pk[1]
+			var wj: PackedVector3Array = pk[2]
+			var s: Dictionary = _src[name]
+			# Align secondary sources to the primary with a smoothed translation.
+			if name != primary:
+				var d: Vector3 = (pw[KJ.SPINE_BASE] + pw[KJ.SPINE_SHOULDER]) * 0.5 \
+					- (wj[KJ.SPINE_BASE] + wj[KJ.SPINE_SHOULDER]) * 0.5
+				if not s["aligned"]:
+					s["align"] = d
+					s["aligned"] = true
+				else:
+					s["align"] = (s["align"] as Vector3).lerp(d, clampf(dt * 0.5, 0.0, 1.0))
+			else:
+				s["align"] = Vector3.ZERO
+			var align: Vector3 = s["align"]
+			var sw: float = source_weight.get(name, 0.7)
+			for i in KJ.COUNT:
+				var st := bf.states[i]
+				var w := sw * (1.0 if st == KJ.TRACKED else (0.25 if st == KJ.INFERRED else 0.0))
+				if w > 0.0:
+					fused[i] += (wj[i] + align) * w
+					wsum[i] += w
+				if name != primary:
+					states[i] = maxi(states[i], st)
+		for i in KJ.COUNT:
+			if wsum[i] > 0.0:
+				fused[i] /= wsum[i]
+			else:
+				fused[i] = pw[i]
+	var fused_id := primary + ":" + pb.id
+	if not body.tracked or fused_id != body.id:
 		var was := body.tracked
-		body.reset(best.id)
+		body.reset(fused_id)
 		if not was:
 			player_found.emit()
-	body.update(_to_world(best.joints), best.states, best.hand_left, best.hand_right, _time, maxf(frame_dt, 1.0 / 60.0))
+	body.update(fused, states, pb.hand_left, pb.hand_right, _time, dt)
 
 
 func _lose_player() -> void:
 	if body.tracked:
 		body.tracked = false
 		player_lost.emit()
-
-
-func _set_floor(fl: Vector4) -> void:
-	floor_plane = fl
-	var up := Vector3(fl.x, fl.y, fl.z).normalized()
-	var fwd := Vector3(0, 0, 1) - up * up.z
-	fwd = fwd.normalized()
-	var right := up.cross(fwd).normalized()
-	_stage_basis = Basis(right, up, fwd).transposed()
-	_stage_offset = fl.w
-
-
-## Kinect camera space -> floor-aligned world space.
-func _to_world(cam: PackedVector3Array) -> PackedVector3Array:
-	var out := PackedVector3Array()
-	out.resize(cam.size())
-	if floor_plane == null:
-		# Floor not seen yet: assume a level sensor ~0.9 m high.
-		for i in cam.size():
-			out[i] = cam[i] + Vector3(0, 0.9, 0)
-		return out
-	for i in cam.size():
-		var w := _stage_basis * cam[i]
-		w.y += _stage_offset
-		out[i] = w
-	return out
-
-
-## Tests: drive the input with a VirtualChild instead of a sensor.
-func use_script_child(child: VirtualChild) -> void:
-	sim_child = child
-	source = Source.SCRIPT
-	_lose_player()
-	_sim_accum = 0.0

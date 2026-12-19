@@ -25,13 +25,14 @@ func duplicate_frame() -> BodyFrame:
 
 
 ## Parse one packet produced by KinectBridge (see bridge/KinectBridge/Program.cs).
-## Returns {"t": int, "sensor": bool, "floor": Vector4 or null, "bodies": Array[BodyFrame], "heartbeat": bool}
+## Returns {"src": String, "t": int, "sensor": bool, "floor": Vector4 or null, "bodies": Array[BodyFrame], "heartbeat": bool}
 ## or an empty Dictionary when the packet is invalid.
 static func parse_packet(text: String) -> Dictionary:
 	var data = JSON.parse_string(text)
 	if typeof(data) != TYPE_DICTIONARY:
 		return {}
 	var out := {
+		"src": str(data.get("src", "kinect")),
 		"t": int(data.get("t", 0)),
 		"sensor": int(data.get("s", 0)) == 1,
 		"heartbeat": data.has("hb"),

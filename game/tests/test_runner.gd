@@ -22,22 +22,20 @@ func _ready() -> void:
 	_test_packet()
 	print("== Floor alignment")
 	_test_floor()
-	print("== Gesture accuracy (%d virtual children)" % trials)
-	var acc = preload("res://tests/gesture_accuracy.gd").new()
-	var t0 := Time.get_ticks_msec()
-	var res: Dictionary = acc.run(self, trials)
-	for line in acc.log_lines.slice(0, 40):
-		print("  ", line)
-	var lines: PackedStringArray = []
-	for g in res.keys():
-		var r: Dictionary = res[g]
-		var rate: float = 100.0 * r["hit"] / maxf(1.0, r["expected"])
-		var line := "  %-8s detected %3d/%3d (%.1f%%)  false positives %d" % [g, r["hit"], r["expected"], rate, r["false"]]
-		print(line)
-		lines.append(line)
-		check(rate >= 97.0, "%s detection rate %.1f%% < 97%%" % [g, rate])
-		check(r["false"] <= maxi(1, int(r["expected"] * 0.02)), "%s false positives %d" % [g, r["false"]])
-	print("  (%.1f s)" % ((Time.get_ticks_msec() - t0) / 1000.0))
+	for mode in ["kinect", "webcam", "fused", "two_webcams"]:
+		print("== Gesture accuracy, %s (%d virtual children)" % [mode, trials])
+		var acc = preload("res://tests/gesture_accuracy.gd").new()
+		var t0 := Time.get_ticks_msec()
+		var res: Dictionary = acc.run(self, trials, 12345, mode)
+		for line in acc.log_lines.slice(0, 40):
+			print("  ", line)
+		for g in res.keys():
+			var r: Dictionary = res[g]
+			var rate: float = 100.0 * r["hit"] / maxf(1.0, r["expected"])
+			print("  %-8s detected %3d/%3d (%.1f%%)  false positives %d" % [g, r["hit"], r["expected"], rate, r["false"]])
+			check(rate >= 97.0, "%s/%s detection rate %.1f%% < 97%%" % [mode, g, rate])
+			check(r["false"] <= maxi(1, int(r["expected"] * 0.02)), "%s/%s false positives %d" % [mode, g, r["false"]])
+		print("  (%.1f s)" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	print("\n%d passed, %d failed" % [passes, failures])
 	get_tree().quit(1 if failures > 0 else 0)
 

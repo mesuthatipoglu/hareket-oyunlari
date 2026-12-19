@@ -39,7 +39,12 @@ var has_baseline := false
 ## True if the active calibration profile fixed the centre (calibration screen).
 var center_locked := false
 
+## Estimated sensor jitter (metres, per-axis std-dev) – webcams are noisier than the Kinect.
+var noise := 0.008
+
 var _filters: Array[OneEuroVec3] = []
+var _base_cutoff := PackedFloat32Array()
+var _raw_prev2 := PackedVector3Array()
 var _prev := PackedVector3Array()
 var _still_time := 0.0
 var _slow_trunk := OneEuroVec3.new(0.6, 0.0, 1.0)
@@ -54,6 +59,7 @@ func _init() -> void:
 	states.resize(KJ.COUNT)
 	velocity.resize(KJ.COUNT)
 	_prev.resize(KJ.COUNT)
+	_raw_prev2.resize(KJ.COUNT)
 	for i in KJ.COUNT:
 		# Hands get a bit more smoothing; the trunk stays responsive for jump/duck.
 		var mc := 2.5
@@ -62,6 +68,7 @@ func _init() -> void:
 			mc = 1.8
 			beta = 1.0
 		_filters.append(OneEuroVec3.new(mc, beta, 1.0))
+		_base_cutoff.append(mc)
 
 
 func reset(new_id: String) -> void:
@@ -76,6 +83,7 @@ func reset(new_id: String) -> void:
 	_trunk_speed = 0.0
 	for f in _filters:
 		f.reset()
+	noise = 0.008
 
 
 func joint(i: int) -> Vector3:
@@ -125,6 +133,21 @@ func update(world: PackedVector3Array, p_states: PackedInt32Array, hl: int, hr: 
 	age += dt
 	hand_left = hl
 	hand_right = hr
+	# Jitter estimate from second differences of the trunk: smooth motion cancels out,
+	# sensor noise does not (std of x[t] - 2x[t-1] + x[t-2] is sqrt(6)·σ).
+	if age > dt * 2.5:
+		var dd := 0.0
+		for jn in [KJ.SPINE_BASE, KJ.SPINE_SHOULDER]:
+			var d2: Vector3 = world[jn] - 2.0 * raw[jn] + _raw_prev2[jn]
+			dd += Vector2(d2.x, d2.y).length() / sqrt(6.0) / sqrt(2.0) * 1.25
+		var est := minf(dd * 0.5, 0.05)
+		noise = lerpf(noise, est, clampf(dt * 0.5, 0.0, 1.0))
+	_raw_prev2[KJ.SPINE_BASE] = raw[KJ.SPINE_BASE]
+	_raw_prev2[KJ.SPINE_SHOULDER] = raw[KJ.SPINE_SHOULDER]
+	# Smooth more when the source is noisy (webcam), keep the Kinect responsive.
+	var k := clampf(0.009 / maxf(noise, 0.004), 0.3, 1.0)
+	for i in KJ.COUNT:
+		_filters[i].min_cutoff = _base_cutoff[i] * k
 	for i in KJ.COUNT:
 		raw[i] = world[i]
 		states[i] = p_states[i]
@@ -138,6 +161,15 @@ func update(world: PackedVector3Array, p_states: PackedInt32Array, hl: int, hr: 
 	_update_metrics(dt)
 
 
+## Standing height from head to ankles, independent of where the floor is
+## (webcams cannot see the floor plane). The head joint is ~0.93·H, ankles ~0.045·H.
+func _measure_height() -> float:
+	var ank := (joints[KJ.ANKLE_L].y + joints[KJ.ANKLE_R].y) * 0.5
+	if is_visible(KJ.ANKLE_L) and is_visible(KJ.ANKLE_R) and joints[KJ.HEAD].y - ank > 0.5:
+		return clampf((joints[KJ.HEAD].y - ank) / 0.885, 0.8, 2.1)
+	return clampf(joints[KJ.HEAD].y / 0.92, 0.8, 2.1)
+
+
 func _update_metrics(dt: float) -> void:
 	# Stillness from a heavily smoothed trunk point so sensor jitter does not look like motion.
 	var trunk := (raw[KJ.SPINE_BASE] + raw[KJ.SPINE_SHOULDER] + raw[KJ.HEAD]) / 3.0
@@ -147,7 +179,7 @@ func _update_metrics(dt: float) -> void:
 	_slow_prev = slow
 	var trunk_speed := _trunk_speed
 	var standing_pose := joints[KJ.HEAD].y > joints[KJ.SPINE_BASE].y + 0.25
-	if trunk_speed < 0.12 and standing_pose:
+	if trunk_speed < 0.12 + 4.0 * noise and standing_pose:
 		_still_time += dt
 	else:
 		_still_time = 0.0
@@ -165,9 +197,9 @@ func _update_metrics(dt: float) -> void:
 			standing_head_y = head_y
 			standing_hip_y = hip_y
 			standing_feet_y = feet_y()
-			height = head_y / 0.92
+			height = _measure_height()
 			if not center_locked:
-				center_x = joints[KJ.SPINE_BASE].x
+				center_x = _slow_trunk.value().x
 			has_baseline = true
 			baseline_ready.emit()
 		return
@@ -180,4 +212,4 @@ func _update_metrics(dt: float) -> void:
 		standing_hip_y = lerpf(standing_hip_y, hip_y, k_up if hip_y > standing_hip_y else k_down)
 		standing_head_y = lerpf(standing_head_y, head_y, k_up if head_y > standing_head_y else k_down)
 		standing_feet_y = lerpf(standing_feet_y, feet_y(), clampf(dt * 0.5, 0.0, 1.0))
-		height = lerpf(height, standing_head_y / 0.92, clampf(dt * 0.5, 0.0, 1.0))
+		height = lerpf(height, _measure_height(), clampf(dt * 0.5, 0.0, 1.0))

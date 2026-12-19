@@ -23,6 +23,7 @@ var yaw := 0.0
 
 ## Sensor placement.
 var sensor_height := 0.95
+var sensor_x := 0.0
 var sensor_tilt_deg := -8.0  # negative = looking down
 
 
@@ -128,7 +129,7 @@ func floor_plane() -> Vector4:
 ## World -> Kinect camera space.
 func to_camera(p: Vector3) -> Vector3:
 	var th := deg_to_rad(-sensor_tilt_deg)
-	var v := p - Vector3(0, sensor_height, 0)
+	var v := p - Vector3(sensor_x, sensor_height, 0)
 	return Vector3(v.x, v.y * cos(th) + v.z * sin(th), -v.y * sin(th) + v.z * cos(th))
 
 
