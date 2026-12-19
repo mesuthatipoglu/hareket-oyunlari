@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GameInfo" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/game_info.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/dans/icon.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "dans"
+title = "Dans Partisi"
+description = "Müziğin ritmiyle dans et!"
+how_to_play = "Kartlardaki hareketi çizgiye gelince yap! Kollarını kaldır, zıpla, çömel, el çırp ve dans et!"
+scene = "res://games/dans/dans.tscn"
+color = Color(1, 0.788235, 0.235294, 1)
+icon = ExtResource("2")
+order = 60
+max_level = 10
