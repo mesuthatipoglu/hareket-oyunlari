@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GameInfo" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/game_info.gd" id="1"]
+
+[ext_resource type="Texture2D" path="res://games/kus/icon.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "kus"
+title = "Kuş Gibi Uç"
+description = "Kollarını çırp, halkalardan geç!"
+how_to_play = "Kollarını kanat gibi çırp: yüksel! Kollarını yana aç: süzül. Sağa sola eğil ya da yan adım at: yön değiştir. Halkalardan geç, meyveleri topla, sonunda yuvaya kon!"
+scene = "res://games/kus/kus.tscn"
+color = Color(0.25, 0.75, 0.85, 1)
+icon = ExtResource("2")
+order = 70
+max_level = 10
