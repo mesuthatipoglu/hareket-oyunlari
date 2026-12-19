@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="GameInfo" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/game_info.gd" id="1"]
+[ext_resource type="Texture2D" path="res://games/sehir_kosusu/icon.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "sehir_kosusu"
+title = "Şehir Koşusu"
+description = "Şehirde koş, yıldızları topla!"
+how_to_play = "Yan şeride geç. Zıpla! Eğil! Engellere çarpma, yıldızları topla."
+scene = "res://games/sehir_kosusu/sehir_kosusu.tscn"
+color = Color(1, 0.54, 0.24, 1)
+icon = ExtResource("2")
+order = 10
+max_level = 10
