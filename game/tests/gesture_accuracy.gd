@@ -92,7 +92,8 @@ func run(host: Node, trials := 60, seed := 12345, mode := "kinect") -> Dictionar
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	for trial in trials:
-		var height := rng.randf_range(0.98, 1.38)
+		# Children (4-8) and adults: 0.98 m – 1.90 m.
+		var height := rng.randf_range(0.98, 1.38) if rng.randf() < 0.6 else rng.randf_range(1.5, 1.9)
 		var child := VirtualChild.new(height, rng.randi())
 		child.noise = rng.randf_range(0.004, 0.014)
 		child.rig.sensor_height = rng.randf_range(0.55, 1.4)
@@ -109,7 +110,7 @@ func run(host: Node, trials := 60, seed := 12345, mode := "kinect") -> Dictionar
 		t = _seg(segs, child.step_to(home - step, rng.randf_range(0.25, 0.5)).idle(0.8), t, 2, "step_l", "lane-1")
 		t = _seg(segs, child.step_to(home, 0.4).idle(1.0), t, 2, "back_c2", "lane0")
 		# Webcams cannot measure depth, so very small hops are not reliable there: test real jumps.
-		var jh := rng.randf_range(0.05, 0.14) if mode in ["kinect", "fused"] else rng.randf_range(0.08, 0.16)
+		var jh := (rng.randf_range(0.05, 0.14) if mode in ["kinect", "fused"] else rng.randf_range(0.08, 0.16)) * maxf(1.0, height / 1.2)
 		t = _seg(segs, child.jump(jh, rng.randf_range(0.4, 0.6)).idle(0.8), t, 2, "jump(%.2fm)" % jh, "jump")
 		t = _seg(segs, child.crouch(rng.randf_range(0.55, 0.9), rng.randf_range(0.4, 1.0), rng.randf_range(0.2, 0.35)).idle(0.8), t, 2, "crouch", "crouch")
 		t = _seg(segs, child.fidget(3.0), t, 1, "fidget", "")
