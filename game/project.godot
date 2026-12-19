@@ -16,6 +16,7 @@ Kinect="*res://core/kinect/kinect_input.gd"
 Audio="*res://core/audio/audio_manager.gd"
 Games="*res://core/game_manager.gd"
 Overlay="*res://core/ui/overlay.tscn"
+DevTools="*res://core/dev_tools.gd"
 
 [display]
 
@@ -28,7 +29,7 @@ window/vsync/vsync_mode=1
 
 [gui]
 
-theme/custom="res://core/ui/theme.tres"
+theme/custom_font="res://assets/fonts/Baloo2.ttf"
 
 [physics]
 

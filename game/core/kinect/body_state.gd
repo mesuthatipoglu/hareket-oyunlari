@@ -36,6 +36,9 @@ var standing_feet_y := 0.03
 ## Lateral "home" position (the middle lane), metres.
 var center_x := 0.0
 var has_baseline := false
+## From the player's calibration (metres, 0 = unknown): how far they step sideways and how high they jump.
+var step_hint := 0.0
+var jump_hint := 0.0
 ## True if the active calibration profile fixed the centre (calibration screen).
 var center_locked := false
 
@@ -78,6 +81,12 @@ func reset(new_id: String) -> void:
 	has_baseline = false
 	center_locked = false
 	_still_time = 0.0
+	var tree := Engine.get_main_loop() as SceneTree
+	var cfg: Node = tree.root.get_node_or_null("/root/Config") if tree != null else null
+	if cfg != null:
+		var prof: Dictionary = cfg.profile_data()
+		step_hint = float(prof.get("step", 0.0))
+		jump_hint = float(prof.get("jump", 0.0))
 	_height_samples.clear()
 	_slow_trunk.reset()
 	_trunk_speed = 0.0

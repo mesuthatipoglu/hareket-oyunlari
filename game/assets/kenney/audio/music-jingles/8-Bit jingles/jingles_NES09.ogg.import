@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://d4fboe1qebncr"
+path="res://.godot/imported/jingles_NES09.ogg-ab9bdb989af2a43d6aa031fcc75d8053.oggvorbisstr"
+
+[deps]
+
+source_file="res://assets/kenney/audio/music-jingles/8-Bit jingles/jingles_NES09.ogg"
+dest_files=["res://.godot/imported/jingles_NES09.ogg-ab9bdb989af2a43d6aa031fcc75d8053.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

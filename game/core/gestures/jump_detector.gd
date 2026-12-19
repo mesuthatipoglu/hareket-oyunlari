@@ -22,7 +22,10 @@ func update(b: BodyState, dt: float) -> bool:
 	var rise := b.hip_rise() / b.height
 	# Noise-aware thresholds (webcams jitter more than the Kinect).
 	var nf := b.noise / b.height
-	var rf := maxf(rise_frac, nf * 1.6)
+	var base := rise_frac
+	if b.jump_hint > 0.0:
+		base = clampf(0.35 * b.jump_hint / b.height, 0.025, rise_frac)
+	var rf := maxf(base, nf * 1.6)
 	var brf := maxf(big_rise_frac, nf * 2.6)
 	var vy := b.velocity[KJ.SPINE_BASE].y
 	if airborne:

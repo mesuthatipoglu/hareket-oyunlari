@@ -40,6 +40,8 @@ var camera_python := ""
 ## SIM/SCRIPT: make the main virtual sensor behave like a webcam (no floor, depth scale error).
 var sim_primary_floor := true
 var sim_primary_z_scale := 1.0
+## Dev/test: fixed screen position (0..1) for the simulated right hand instead of the mouse.
+var sim_hand_uv = null
 
 var _udp := PacketPeerUDP.new()
 var _pids: Array[int] = []
@@ -375,7 +377,9 @@ func _drive_sim_from_keyboard() -> void:
 	# Mouse controls the right hand while it is inside the window (G lowers the hand).
 	var vp := get_viewport()
 	c.mouse_hand = null
-	if vp != null and not Input.is_key_pressed(KEY_G):
+	if sim_hand_uv != null:
+		c.mouse_hand = HandCursor.screen_to_right_hand_offset(sim_hand_uv, h)
+	elif vp != null and not Input.is_key_pressed(KEY_G):
 		var m := vp.get_mouse_position() / vp.get_visible_rect().size
 		if m.x >= 0.0 and m.x <= 1.0 and m.y >= 0.0 and m.y <= 1.0:
 			c.mouse_hand = HandCursor.screen_to_right_hand_offset(m, h)

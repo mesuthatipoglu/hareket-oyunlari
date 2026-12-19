@@ -20,7 +20,11 @@ func update(b: BodyState, dt: float) -> int:
 		return lane
 	var o := b.lateral_offset() / b.height
 	# Widen the dead zone for noisy sources.
-	var enter := maxf(enter_frac, (0.035 + 3.0 * b.noise) / b.height)
+	var base := enter_frac
+	if b.step_hint > 0.0:
+		# Calibrated: half of this child's own step, within sane limits.
+		base = clampf(0.45 * b.step_hint / b.height, 0.08, 0.14)
+	var enter := maxf(base, (0.035 + 3.0 * b.noise) / b.height)
 	var exit := maxf(exit_frac, enter * 0.5)
 	var new_lane := lane
 	match lane:
