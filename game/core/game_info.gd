@@ -15,3 +15,5 @@ extends Resource
 ## Menu order (lower first).
 @export var order := 100
 @export var max_level := 10
+## Hidden games (examples, tests) are not shown in the menu.
+@export var hidden := false

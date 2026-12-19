@@ -27,7 +27,7 @@ func _discover() -> void:
 		var path := "res://games/" + dir + "info.tres"
 		if ResourceLoader.exists(path):
 			var info := load(path) as GameInfo
-			if info != null and info.scene != "":
+			if info != null and info.scene != "" and (not info.hidden or OS.get_cmdline_user_args().has("--show-hidden")):
 				games.append(info)
 	games.sort_custom(func(a: GameInfo, b: GameInfo) -> bool: return a.order < b.order)
 

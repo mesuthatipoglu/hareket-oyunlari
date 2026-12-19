@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="GameInfo" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://core/game_info.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "ornek"
+title = "Örnek"
+description = "Altyapı örneği"
+scene = "res://games/ornek/ornek.tscn"
+order = 999
+hidden = true
