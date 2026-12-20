@@ -18,11 +18,11 @@ var box_h := BOX_H
 ## Unfiltered (but clamped) position of the last update; useful for drawing a "ghost" hand.
 var raw_position := Vector2(0.5, 0.5)
 ## Light, fast filter: the hand joint is read unfiltered (raw), so this is the only smoothing stage.
-var _filter := OneEuroVec3.new(1.3, 6.0, 1.0)
+var _filter := OneEuroVec3.new(1.5, 8.0, 1.5)
 var _switch_t := 0.0
 
-const BOX_W := 0.46
-const BOX_H := 0.36
+const BOX_W := 0.36
+const BOX_H := 0.30
 ## Box centre relative to the shoulder of the same side (fractions of body height).
 const BOX_OUT := 0.07
 const BOX_UP := 0.0
@@ -96,6 +96,6 @@ func update(b: BodyState, dt: float) -> void:
 		uv = uv.clamp(Vector2(-0.05, -0.05), Vector2(1.05, 1.05))
 		raw_position = Vector2(clampf(uv.x, 0.0, 1.0), clampf(uv.y, 0.0, 1.0))
 		# Webcams are noisier: a bit more smoothing at rest, still fast when moving.
-		_filter.min_cutoff = clampf(1.3 * 0.012 / maxf(b.noise, 0.006), 0.7, 1.6)
+		_filter.min_cutoff = clampf(1.5 * 0.012 / maxf(b.noise, 0.006), 1.0, 2.0)
 		var f := _filter.filter(Vector3(uv.x, uv.y, 0.0), dt)
 		position = Vector2(clampf(f.x, 0.0, 1.0), clampf(f.y, 0.0, 1.0))

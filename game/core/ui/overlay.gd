@@ -182,6 +182,10 @@ func _process(dt: float) -> void:
 		_debug_label.text = "Kaynak: %s\nFPS: %d  Kalite: %d\nBoy: %.2f m  Gürültü: %.1f mm\nUzaklık: %.2f m  Merkez: %+.2f m" % [
 			Kinect.source_name(), Engine.get_frames_per_second(), Quality.level, b.height, b.noise * 1000.0,
 			b.distance(), b.lateral_offset()]
+		for src in Kinect.active_sources:
+			var sp: String = Kinect.speed_text(src)
+			if sp != "":
+				_debug_label.text += "\n%s: %s" % [src, sp]
 		_debug.queue_redraw()
 
 
@@ -343,6 +347,9 @@ func confirm(question: String, on_yes: Callable, on_no := Callable()) -> void:
 	get_tree().paused = true
 
 
+## The exit gesture is already a deliberate 2-second hold (with a filling ring), so it goes
+## straight back to the menu without asking again.
 func _on_exit_gesture() -> void:
 	exit_gesture.reset()
-	confirm("Ana menüye dönülsün mü?", func() -> void: exit_confirmed.emit())
+	Audio.play_sfx("click")
+	exit_confirmed.emit()

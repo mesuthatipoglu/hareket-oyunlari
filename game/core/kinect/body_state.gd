@@ -47,6 +47,16 @@ var noise := 0.008
 
 var _filters: Array[OneEuroVec3] = []
 var _base_cutoff := PackedFloat32Array()
+var _base_beta := PackedFloat32Array()
+## One Euro filter settings (beta in 1/m: the cutoff rises by beta Hz per m/s of speed).
+const TRUNK_CUTOFF := 2.5
+const TRUNK_BETA := 3.0
+const HAND_CUTOFF := 1.8
+const HAND_BETA := 5.0
+const D_CUTOFF := 1.3
+const K_MIN := 0.45
+## How much of the noise-based smoothing also lowers beta (0 = none, 1 = fully).
+const BETA_NOISE := 1.0
 var _raw_prev2 := PackedVector3Array()
 var _prev := PackedVector3Array()
 var _still_time := 0.0
@@ -67,13 +77,14 @@ func _init() -> void:
 		# Hands get a bit more smoothing; the trunk stays responsive for jump/duck.
 		# Higher beta = less lag while moving (the filter opens up with speed); jitter at rest is
 		# still removed by min_cutoff.
-		var mc := 2.5
-		var beta := 1.5
+		var mc := TRUNK_CUTOFF
+		var beta := TRUNK_BETA
 		if i in [KJ.HAND_L, KJ.HAND_R, KJ.HANDTIP_L, KJ.HANDTIP_R, KJ.THUMB_L, KJ.THUMB_R, KJ.WRIST_L, KJ.WRIST_R]:
-			mc = 1.8
-			beta = 1.6
-		_filters.append(OneEuroVec3.new(mc, beta, 1.0))
+			mc = HAND_CUTOFF
+			beta = HAND_BETA
+		_filters.append(OneEuroVec3.new(mc, beta, D_CUTOFF))
 		_base_cutoff.append(mc)
+		_base_beta.append(beta)
 
 
 func reset(new_id: String) -> void:
@@ -156,9 +167,10 @@ func update(world: PackedVector3Array, p_states: PackedInt32Array, hl: int, hr: 
 	_raw_prev2[KJ.SPINE_BASE] = raw[KJ.SPINE_BASE]
 	_raw_prev2[KJ.SPINE_SHOULDER] = raw[KJ.SPINE_SHOULDER]
 	# Smooth more when the source is noisy (webcam), keep the Kinect responsive.
-	var k := clampf(0.009 / maxf(noise, 0.004), 0.45, 1.0)
+	var k := clampf(0.009 / maxf(noise, 0.004), K_MIN, 1.0)
 	for i in KJ.COUNT:
 		_filters[i].min_cutoff = _base_cutoff[i] * k
+		_filters[i].beta = _base_beta[i] * lerpf(1.0, k, BETA_NOISE)
 	for i in KJ.COUNT:
 		raw[i] = world[i]
 		states[i] = p_states[i]

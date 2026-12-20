@@ -10,7 +10,8 @@ Usage:
 Options:
     --hfov 70      horizontal field of view of the camera in degrees (typical laptop: 65-78)
     --width 640 --height 480
-    --complexity -1   MediaPipe model: 0 lite, 1 full, -1 auto (full, drops to lite if the PC is slow)
+    --complexity -1   MediaPipe model: 0 lite, 1 full, -1 auto (full, lite if it cannot keep 30 fps)
+    --smooth          also use MediaPipe's landmark smoothing (off: the game filters, less delay)
     --preview-port N  small JPEG previews (mirror view + detected skeleton) for the game's camera
                       view go here; default port+1, 0 = off
 
@@ -207,6 +208,7 @@ class LatestFrame(threading.Thread):
         self.cap = cap
         self.cond = threading.Condition()
         self.frame = None
+        self.stamp = 0.0
         self.seq = 0
         self.running = True
         self.failed = 0
@@ -221,17 +223,18 @@ class LatestFrame(threading.Thread):
             self.failed = 0
             with self.cond:
                 self.frame = frame
+                self.stamp = time.monotonic()
                 self.seq += 1
                 self.cond.notify_all()
 
     def latest(self, last_seq: int, timeout: float = 0.5):
-        """Waits for a frame newer than last_seq. Returns (seq, frame) or (last_seq, None)."""
+        """Waits for a frame newer than last_seq. Returns (seq, frame, capture_time) or (last_seq, None, 0)."""
         with self.cond:
             if self.seq == last_seq:
                 self.cond.wait(timeout)
             if self.seq == last_seq or self.frame is None:
-                return last_seq, None
-            return self.seq, self.frame
+                return last_seq, None, 0.0
+            return self.seq, self.frame, self.stamp
 
 
 PREVIEW_W, PREVIEW_H = 320, 240
@@ -277,10 +280,12 @@ class Tracker(threading.Thread):
     def _make_pose(self, complexity: int):
         import mediapipe as mp
 
+        # MediaPipe's own landmark smoothing is off by default: the game filters every joint
+        # (adapting to the measured jitter), and a second filter here only adds delay.
         return mp.solutions.pose.Pose(
             static_image_mode=False,
             model_complexity=complexity,
-            smooth_landmarks=True,
+            smooth_landmarks=self.args.smooth,
             enable_segmentation=False,
             min_detection_confidence=0.5,
             min_tracking_confidence=0.5,
@@ -309,10 +314,14 @@ class Tracker(threading.Thread):
         last_pv = 0.0
         seq = 0
         proc_avg = None
+        lat_avg = None
         preview_port = self.args.preview_port
+        self.stats = {"m": complexity}
+        n_frames, cam_seq0, t_stats = 0, 0, time.monotonic()
         while self.running:
+            captured = 0.0
             if grabber is not None:
-                seq, frame = grabber.latest(seq)
+                seq, frame, captured = grabber.latest(seq)
                 if frame is None:
                     if not grabber.is_alive():
                         break
@@ -341,14 +350,25 @@ class Tracker(threading.Thread):
             if self.recorder is not None:
                 self.recorder.write(msg + "\n")
             now = time.monotonic()
-            # Auto model: if the full model cannot keep up (~18 fps), switch to the lite one.
+            # Auto model: if the full model cannot keep up with the camera (30 fps), use the lite
+            # one - it is about twice as fast and a fresh frame matters more than fine detail.
             dt = now - t0
-            proc_avg = dt if proc_avg is None else proc_avg * 0.95 + dt * 0.05
-            if auto and complexity == 1 and self.frames > 40 and proc_avg > 0.055:
+            proc_avg = dt if proc_avg is None else proc_avg * 0.9 + dt * 0.1
+            if captured > 0.0:
+                age = now - captured
+                lat_avg = age if lat_avg is None else lat_avg * 0.9 + age * 0.1
+            if auto and complexity == 1 and self.frames > 30 and proc_avg > 0.030:
                 pose.close()
                 complexity = 0
                 pose = self._make_pose(0)
-                print(f"[CameraBridge] {self.src}: bilgisayar yavaş, hafif modele geçildi", file=sys.stderr)
+                print(f"[CameraBridge] {self.src}: hafif modele geçildi ({proc_avg * 1000:.0f} ms)", file=sys.stderr)
+            n_frames += 1
+            if now - t_stats >= 1.0:
+                cam_n = (grabber.seq - cam_seq0) if grabber is not None else n_frames
+                cam_seq0 = grabber.seq if grabber is not None else 0
+                self.stats = {"cf": round(cam_n / (now - t_stats), 1), "pf": round(n_frames / (now - t_stats), 1),
+                              "pm": round((proc_avg or 0) * 1000), "lm": round((lat_avg or 0) * 1000), "m": complexity}
+                n_frames, t_stats = 0, now
             if self.realtime and preview_port > 0 and now - last_pv >= PREVIEW_INTERVAL:
                 last_pv = now
                 try:
@@ -367,7 +387,8 @@ class Tracker(threading.Thread):
     def _heartbeat(self, last_hb: float) -> float:
         now = time.monotonic()
         if self.sock is not None and now - last_hb > 0.5:
-            hb = f'{{"v":1,"src":"{self.src}","t":{ms()},"s":1,"hb":1}}'
+            st = json.dumps(getattr(self, "stats", {}), separators=(",", ":"))
+            hb = f'{{"v":1,"src":"{self.src}","t":{ms()},"s":1,"hb":1,"st":{st}}}'
             self._send(hb.encode(), self.args.port)
             return now
         return last_hb
@@ -388,6 +409,7 @@ def main(argv=None) -> int:
     ap.add_argument("--complexity", type=int, default=-1)
     ap.add_argument("--preview-port", type=int, default=-1)
     ap.add_argument("--parent-pid", type=int, default=0)
+    ap.add_argument("--smooth", action="store_true", help="enable MediaPipe's own landmark smoothing")
     args = ap.parse_args(argv)
     if args.preview_port < 0:
         args.preview_port = args.port + 1
@@ -397,6 +419,16 @@ def main(argv=None) -> int:
         return 0
 
     import cv2
+
+    if sys.platform == "win32":
+        # Keep tracking smooth while the game renders: a fresh skeleton matters more than a frame.
+        try:
+            import ctypes
+
+            k = ctypes.windll.kernel32
+            k.SetPriorityClass(k.GetCurrentProcess(), 0x00008000)  # ABOVE_NORMAL_PRIORITY_CLASS
+        except Exception:
+            pass
 
     sock = None if args.no_send else socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     recorder = open(args.record, "w", encoding="utf-8") if args.record else None

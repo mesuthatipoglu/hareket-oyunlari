@@ -59,6 +59,15 @@ docs/GAME_API.md      oyun yazma rehberi (kurallar, API, test yöntemi)
   ekranın her yerine (alt düğmeler dahil) yetişir. Onay penceresi açıkken imleç oyunda da çalışır.
   HoverButton: 1 sn bekleme, kenarda titremeye tolerans, imleçte dolum halkası.
 - Köprüler `--parent-pid` ile oyun kapanınca kendileri de kapanır.
+- 2026-12-20 (2. tur, kullanıcı laptop kamerasıyla "tepki geç" dedi): MediaPipe'ın kendi yumuşatması
+  kapalı (`--smooth` ile açılır; oyun filtresi yeterli), tam model 30 kare/sn'ye yetişemezse hafif
+  modele geçer, köprü Windows'ta yüksek öncelikte. Köprü saniyede bir hızını yollar
+  (`"st"`: cf kamera kare/sn, pf işlenen kare/sn, pm işlem ms, lm yakalama→gönderim ms, m model);
+  kalibrasyondaki kamera kutusunda ve F3'te görünür. Şerit değişiminde hızlı yana harekette erken
+  algılama (`LaneTracker.EARLY`), BodyState One Euro beta'ları yükseltildi. Vsync = mailbox.
+  Sanal testlerde oyun içi algı hareketin kendisinden sonra ~0,1 sn; gerçek gecikme kamera/PC hızında.
+  Çıkış hareketi artık soru sormadan menüye döner (2 sn tutmak yeterli). El imleci kutusu küçültüldü
+  (daha az el hareketiyle tüm ekran).
 - Oyunlar `MotionGame`'den türer: `_game_ready`, `_start_level`, `_game_process` + sinyaller
   (`lane_changed`, `jumped`, `crouch_started/ended`), `hand_screen()`, `difficulty()`.
 
