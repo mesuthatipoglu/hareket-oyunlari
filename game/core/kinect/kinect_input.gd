@@ -270,6 +270,8 @@ func _store(p: Dictionary) -> void:
 			"offset": 0.9, "align": Vector3.ZERO, "aligned": false, "body_id": ""}
 	var s: Dictionary = _src[name]
 	s["seen"] = _time
+	if p.has("stats"):
+		s["stats"] = p["stats"]
 	if p["heartbeat"]:
 		return
 	s["packet"] = p
@@ -375,6 +377,26 @@ func preview_texture(src: String) -> Texture2D:
 			else:
 				e["tex"] = ImageTexture.create_from_image(img)
 	return e.get("tex")
+
+
+## Speed of a webcam source, reported by CameraBridge once a second:
+## {"cf": camera frames/s, "pf": processed frames/s, "pm": ms per frame, "lm": ms from capture to send,
+##  "m": model (0 lite, 1 full)}. Empty for the Kinect or when unknown.
+func source_stats(src: String) -> Dictionary:
+	if not _src.has(src) or _time - float(_src[src]["seen"]) > 2.0:
+		return {}
+	return _src[src].get("stats", {})
+
+
+## One-line, human readable speed report for a source ("" if unknown).
+func speed_text(src: String) -> String:
+	var st := source_stats(src)
+	if st.is_empty():
+		return ""
+	var t := "%d kare/sn · %d ms gecikme" % [int(st.get("pf", 0)), int(st.get("lm", st.get("pm", 0)))]
+	if float(st.get("cf", 30)) < 20.0:
+		t += " · kamera yavaş: ortam ışığını artır"
+	return t
 
 
 func preview_kind(src: String) -> String:

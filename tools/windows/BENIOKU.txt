@@ -10,6 +10,8 @@ Kullanim
 - Menude elinizi kaldirin: ekranda bir el belirir. Elinizi dugmenin ustunde 1 saniye tutunca secilir.
 - "Hareket Ayari" ekraninda sagda kameranin gordugu goruntu vardir (webcam: goruntu + algilanan
   iskelet, Kinect: derinlik goruntusu, oyuncu turuncu). Bir adim takilirsa "Bu adimi gec" secilebilir.
-- Oyundan cikis: iki eli basin ustunde birlestirip 2 saniye tutun, sonra elinizle "Evet"i secin.
+- Oyundan cikis: iki eli basin ustunde birlestirip 2 saniye tutun; dolan halka bitince menuye donulur.
 - Bilgisayar yavassa goruntu kalitesi otomatik duser; Ayarlar > Goruntu ile degistirilebilir.
-- F3: teknik bilgi (kaynak, FPS, kalite). Esc: cikis sorusu.
+- Kamera hizi: "Hareket Ayari" ekraninda kamera kutusunun altinda "kare/sn - ms gecikme" yazar.
+  Kamera 20 kare/sn altindaysa odayi aydinlatin (laptop kameralari karanlikta yavaslar).
+- F3: teknik bilgi (kaynak, FPS, kalite, kamera hizi). Esc: oyundan menuye don.

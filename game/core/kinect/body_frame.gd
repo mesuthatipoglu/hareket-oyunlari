@@ -39,6 +39,9 @@ static func parse_packet(text: String) -> Dictionary:
 		"floor": null,
 		"bodies": [],
 	}
+	var st = data.get("st")
+	if typeof(st) == TYPE_DICTIONARY:
+		out["stats"] = st
 	var fl = data.get("fl")
 	if typeof(fl) == TYPE_ARRAY and fl.size() == 4:
 		var v := Vector4(fl[0], fl[1], fl[2], fl[3])
