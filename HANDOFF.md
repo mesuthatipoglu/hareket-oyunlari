@@ -46,6 +46,19 @@ docs/GAME_API.md      oyun yazma rehberi (kurallar, API, test yöntemi)
   aktif oyuncuyu seçer ve `Kinect.body` (BodyState) olarak verir.
 - Algılayıcılar boy ve kaynak gürültüsüne göre eşik ayarlar; kalibrasyon adım/zıplama
   büyüklüğünü profile kaydeder (`user://settings.cfg`).
+- Kamera önizlemesi: köprüler `port+1`'e (7778) ~10/sn küçük görüntü yollar ("HOPV" paketi, biçim
+  `Program.cs` başında). Webcam: aynalı JPEG + çizilmiş iskelet; Kinect: 256x212 kodlu derinlik +
+  oyuncu silueti (`core/ui/camera_view.gdshader` renklendirir). `CameraView` (core/ui) bunu gösterir:
+  kalibrasyon ekranında büyük, ana menüde küçük kutu. Görüntü yoksa çizgi film figürü çizer.
+- Gecikme: CameraBridge'de ayrı okuma iş parçacığı hep en yeni kareyi işler (eskiden sürücü kuyruğu
+  2-3 sn gecikme yaratıyordu); yavaş PC'de MediaPipe otomatik hafif modele geçer. Kinect varken
+  webcam sadece Kinect'in göremediği eklemleri tamamlar. `Quality` autoload'u oyun sırasında FPS
+  düşükse 3B çözünürlüğü/gölgeleri azaltır (Ayarlar > Görüntü). FPS 30'un altındaysa `MotionGame`
+  oyun mantığını alt adımlarla çalıştırır (oyun yavaşlamaz).
+- El imleci: ham el ekleminden tek hafif filtre; kutu kalçanın biraz üstünden başın üstüne kadar,
+  ekranın her yerine (alt düğmeler dahil) yetişir. Onay penceresi açıkken imleç oyunda da çalışır.
+  HoverButton: 1 sn bekleme, kenarda titremeye tolerans, imleçte dolum halkası.
+- Köprüler `--parent-pid` ile oyun kapanınca kendileri de kapanır.
 - Oyunlar `MotionGame`'den türer: `_game_ready`, `_start_level`, `_game_process` + sinyaller
   (`lane_changed`, `jumped`, `crouch_started/ended`), `hand_screen()`, `difficulty()`.
 
@@ -79,20 +92,22 @@ Son durumda hepsi geçiyor; isabet testi Kinect / tek webcam / Kinect+webcam / i
 çocuk ve yetişkin boylarında %99-100, yanlış alarm 0 (sanal veriyle).
 
 KinectBridge derleme: `dotnet build bridge/KinectBridge -c Release -o build/windows/KinectBridge`.
+Windows paketi (Linux'ta da çalışır): `tools/package_windows.sh` → `build/HareketOyunlari-Windows.zip`
+(Godot 4.8 Windows export şablonları + .NET 8 SDK gerekir).
 Gerçek veriyi kaydetmek için: `KinectBridge.exe --record kayit.jsonl`, oynatmak için
 `godot --path game -- --replay=kayit.jsonl` (gerçek çocuk verisiyle eşik ayarı için çok faydalı).
 
 ## Kalan işler (öncelik sırasıyla)
-1. **Windows paketi:** `game/export_presets.cfg` ekle (Windows Desktop), `build/windows/` altına
-   oyun .exe + `KinectBridge/` + `CameraBridge/` (taşınabilir Python 3.12 + mediapipe 0.10.21,
-   opencv-python, pygrabber, numpy<2; `pythonw.exe` yolu `kinect_input.gd: camera_bridge_cmd()`).
+1. **Windows paketi:** hazır (`tools/package_windows.sh`). Webcam için Python'u paketin içine gömmek
+   (şu an `kamera_kur.bat` ile bir kez kurulum gerekiyor) ileride yapılabilir.
 2. **Gerçek kamerayla deneme:** Kinect ve webcam ile kalibrasyon + her oyun; eşikler sanal
    veriyle ayarlandı, gerçek kayıtlarla (`--record`/`--replay`) ince ayar gerekebilir.
    Özellikle: dans "eller belde" / "kol aşağı" ayrımı, kuş kanat çırpma eşiği, küçük zıplamalar.
 3. **Performans ölçümü** gerçek laptopta (hedef 60 fps; gerekirse dans'ta glow, koşularda gölge kapat).
 4. İyileştirmeler: koşu karakteri arkadan sade görünüyor; kalecide vuran karakter kale
    direğinin arkasında kısmen kalıyor; Türkçe sesli yönlendirme yok.
-5. Testler kullanıcı ayar dosyasına boş oyun kimliğiyle ilerleme yazabiliyor (zararsız).
+5. Hız ayarı (2026-12-20, kullanıcı "çok yavaş" dedi): koşu 11.5→20 m/sn (eskiden 9→19), balon
+   170→285 px/sn, şekil duvarı/kaleci/kuş biraz hızlandı. Gerçek denemeden sonra tekrar bakılmalı.
 
 ## Kurallar (değiştirme)
 - Hiçbir oyun "iki el başın üstünde birleşik" pozu istememeli (çıkış hareketi).

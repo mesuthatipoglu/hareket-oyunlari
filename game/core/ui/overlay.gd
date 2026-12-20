@@ -31,6 +31,11 @@ var _debug_label: Label
 var _debug_on := false
 var _status_timer := 0.0
 var _sim_help: Label
+## Dwell progress (0..1) of the button under the cursor, reported by HoverButtons each frame.
+var hover_progress := 0.0
+var _hover_acc := 0.0
+var _hand_hint: PanelContainer
+var _no_hand_t := 0.0
 
 
 func _ready() -> void:
@@ -98,6 +103,17 @@ func _build() -> void:
 	_sim_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_sim_help)
 
+	# "Raise your hand" hint (menus)
+	_hand_hint = PanelContainer.new()
+	_hand_hint.add_theme_stylebox_override("panel", UIStyle.panel(Color(UIStyle.BG_DARK, 0.85), 40, 6, UIStyle.ORANGE))
+	_hand_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hand_hint.position = Vector2(-430, -150)
+	_hand_hint.custom_minimum_size = Vector2(860, 100)
+	_hand_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_hint.add_child(UIStyle.label("✋  Seçmek için elini kaldır", 52, UIStyle.WHITE, 10))
+	_hand_hint.visible = false
+	root.add_child(_hand_hint)
+
 	# Modal layer
 	_modal = Control.new()
 	_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -134,13 +150,23 @@ func _process(dt: float) -> void:
 	var b: BodyState = Kinect.body
 	hand_cursor.update(b, dt)
 	var vp := get_viewport().get_visible_rect().size
-	cursor_active = cursor_enabled and hand_cursor.active and b.tracked
+	# The cursor is always available while a dialog is open (e.g. "back to the menu?" during a game,
+	# where the game itself hides the cursor).
+	cursor_active = (cursor_enabled or modal_open) and hand_cursor.active and b.tracked
 	if cursor_active:
-		var target := hand_cursor.position * vp
-		cursor_position = target
+		cursor_position = hand_cursor.position * vp
+	hover_progress = _hover_acc
+	_hover_acc = 0.0
 	_cursor_node.visible = cursor_active
 	_cursor_node.position = cursor_position
 	_cursor_node.queue_redraw()
+	# "Raise your hand" hint on menu screens when the player is seen but no hand is up.
+	if (cursor_enabled or modal_open) and b.tracked and b.has_baseline and not hand_cursor.active \
+			and not _status_panel.visible and exit_gesture.progress <= 0.0:
+		_no_hand_t += dt
+	else:
+		_no_hand_t = 0.0
+	_hand_hint.visible = _no_hand_t > 2.5
 
 	# Exit gesture
 	if exit_gesture_enabled and not modal_open:
@@ -153,10 +179,15 @@ func _process(dt: float) -> void:
 	_update_status(dt)
 	_sim_help.visible = Kinect.source == Kinect.Source.SIM
 	if _debug_on:
-		_debug_label.text = "Kaynak: %s\nFPS: %d\nBoy: %.2f m  Gürültü: %.1f mm\nUzaklık: %.2f m  Merkez: %+.2f m" % [
-			Kinect.source_name(), Engine.get_frames_per_second(), b.height, b.noise * 1000.0,
+		_debug_label.text = "Kaynak: %s\nFPS: %d  Kalite: %d\nBoy: %.2f m  Gürültü: %.1f mm\nUzaklık: %.2f m  Merkez: %+.2f m" % [
+			Kinect.source_name(), Engine.get_frames_per_second(), Quality.level, b.height, b.noise * 1000.0,
 			b.distance(), b.lateral_offset()]
 		_debug.queue_redraw()
+
+
+## Called by HoverButtons that are under the cursor (drives the ring around the cursor).
+func report_hover(progress: float) -> void:
+	_hover_acc = maxf(_hover_acc, progress)
 
 
 func _update_status(dt: float) -> void:
@@ -186,17 +217,33 @@ func _update_status(dt: float) -> void:
 
 
 func _draw_cursor() -> void:
+	# A big cartoon hand (mirrored for the left hand) with a dwell ring around it.
 	var t := Time.get_ticks_msec() / 1000.0
-	var r := 34.0 + sin(t * 6.0) * 2.0
-	_cursor_node.draw_circle(Vector2.ZERO, r + 14.0, Color(1, 1, 1, 0.18))
-	_cursor_node.draw_circle(Vector2.ZERO, r, Color.WHITE)
-	_cursor_node.draw_arc(Vector2.ZERO, r, 0, TAU, 48, UIStyle.ORANGE, 8.0, true)
-	# Simple mitten: palm + thumb.
-	_cursor_node.draw_circle(Vector2(0, 4), r * 0.42, UIStyle.ORANGE)
-	_cursor_node.draw_circle(Vector2(-r * 0.42, -2), r * 0.18, UIStyle.ORANGE)
-	for i in 4:
-		var x := -r * 0.27 + i * r * 0.18
-		_cursor_node.draw_line(Vector2(x, -r * 0.05), Vector2(x, -r * 0.5), UIStyle.ORANGE, r * 0.14, true)
+	var r := 46.0 + sin(t * 5.0) * 2.0
+	var c := _cursor_node
+	c.draw_circle(Vector2.ZERO, r + 16.0, Color(1, 1, 1, 0.22))
+	c.draw_circle(Vector2.ZERO, r + 4.0, Color(UIStyle.INK, 0.55))
+	if hover_progress > 0.0:
+		c.draw_arc(Vector2.ZERO, r + 10.0, -PI / 2, -PI / 2 + TAU * hover_progress, 48, UIStyle.YELLOW, 12.0, true)
+	var flip := -1.0 if hand_cursor.hand < 0 else 1.0
+	var skin := Color("ffd9a8")
+	var ink := UIStyle.INK
+	var s := r / 46.0
+	# fingers (outline then fill)
+	var fingers := [[-15.0, -30.0, 9.0], [-4.0, -36.0, 9.5], [7.0, -34.0, 9.0], [17.0, -26.0, 8.0]]
+	for pass_i in 2:
+		var col := ink if pass_i == 0 else skin
+		var grow := 4.0 if pass_i == 0 else 0.0
+		for f: Array in fingers:
+			var base := Vector2(f[0] * flip, -2.0) * s
+			var tip := Vector2(f[0] * flip, f[1]) * s
+			c.draw_line(base, tip, col, (f[2] + grow) * 2.0 * s, true)
+			c.draw_circle(tip, (f[2] + grow) * s, col)
+		# thumb
+		c.draw_line(Vector2(-14 * flip, 10) * s, Vector2(-30 * flip, -6) * s, col, (16.0 + grow * 2.0) * s, true)
+		c.draw_circle(Vector2(-30 * flip, -6) * s, (8.0 + grow) * s, col)
+		# palm
+		c.draw_circle(Vector2(1 * flip, 8) * s, (22.0 + grow) * s, col)
 
 
 func _draw_exit_ring() -> void:

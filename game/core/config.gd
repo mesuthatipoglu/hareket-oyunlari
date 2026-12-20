@@ -15,6 +15,9 @@ var camera_names := {}
 ## Horizontal field of view of webcams in degrees.
 var camera_hfov := 70.0
 
+## Graphics: 0 full, 1 lighter, 2 lightest (set automatically by Quality when the PC is slow).
+var quality_level := 0
+
 ## Audio -------------------------------------------------------------------------------
 var music_volume := 0.8
 var sfx_volume := 1.0
@@ -48,6 +51,7 @@ func load_settings() -> void:
 		cameras.append(int(c))
 	camera_names = cf.get_value("input", "camera_names", {})
 	camera_hfov = cf.get_value("input", "camera_hfov", camera_hfov)
+	quality_level = cf.get_value("graphics", "quality", quality_level)
 	music_volume = cf.get_value("audio", "music", music_volume)
 	sfx_volume = cf.get_value("audio", "sfx", sfx_volume)
 	profile = cf.get_value("players", "profile", profile)
@@ -64,6 +68,7 @@ func save_settings() -> void:
 	cf.set_value("input", "cameras", cameras)
 	cf.set_value("input", "camera_names", camera_names)
 	cf.set_value("input", "camera_hfov", camera_hfov)
+	cf.set_value("graphics", "quality", quality_level)
 	cf.set_value("audio", "music", music_volume)
 	cf.set_value("audio", "sfx", sfx_volume)
 	cf.set_value("players", "profile", profile)
@@ -88,6 +93,8 @@ func unlocked_level(game_id: String) -> int:
 
 
 func unlock_level(game_id: String, level: int) -> void:
+	if game_id == "":
+		return  # tests / scenes started without the menu
 	if not progress.has(game_id):
 		progress[game_id] = {}
 	if level > unlocked_level(game_id):
@@ -101,7 +108,7 @@ func high_score(game_id: String) -> int:
 
 ## Returns true if this is a new record.
 func submit_score(game_id: String, score: int) -> bool:
-	if score <= high_score(game_id):
+	if game_id == "" or score <= high_score(game_id):
 		return false
 	if not high_scores.has(game_id):
 		high_scores[game_id] = {}

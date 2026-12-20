@@ -46,6 +46,7 @@ var _hud_text: Label
 var _banner: Label
 var _results: Control
 var _lost_pause := false
+const MAX_STEP := 1.0 / 30.0
 var _countdown := 0.0
 
 
@@ -110,7 +111,14 @@ func _process(dt: float) -> void:
 			_hide_banner_later()
 		return
 	if running and not finished:
-		_game_process(dt)
+		# On a slow PC (under 30 fps) run the game logic in steps of at most 1/30 s, so the game
+		# keeps real-time speed (games clamp long frames to keep their physics stable).
+		var steps := clampi(ceili(dt / MAX_STEP), 1, 3)
+		var sdt := dt / steps
+		for i in steps:
+			if not running or finished:
+				break
+			_game_process(sdt)
 
 
 ## Mirror-view mapping: the body's home position is the screen centre, floor near the bottom,

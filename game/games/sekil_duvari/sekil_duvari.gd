@@ -249,13 +249,13 @@ func _start_level(lv: int) -> void:
 	_use_lanes = lv >= 6
 	var n: int = COUNTS[clampi(lv - 1, 0, 9)]
 	_total = n
-	var t_app := difficulty(12.0, 4.8)
+	var t_app := difficulty(9.5, 4.6)
 	_speed = absf(Z_START - Z_IMPACT) / t_app
 	_zone = minf(t_app * 0.6, difficulty(7.0, 3.6))
 	_need = difficulty(0.32, 0.5)
 	_tol = difficulty(0.0, 1.0)
 	_matcher.need = _need
-	var gap := minf(difficulty(15.0, 3.6), (95.0 - t_app) / float(n))
+	var gap := minf(difficulty(11.0, 3.6), (95.0 - t_app) / float(n))
 	var pair_gap := difficulty(3.6, 1.8)
 	var pair_chance := difficulty(0.0, 0.5) if lv >= 3 else 0.0
 	var pool := _pose_pool()

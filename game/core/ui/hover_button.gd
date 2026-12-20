@@ -6,12 +6,15 @@ extends Button
 ## Emitted together with `pressed`, after the hover completes.
 signal hover_activated
 
-@export var dwell_time := 1.2
+@export var dwell_time := 1.0
 @export var base_color := UIStyle.ORANGE
 @export var icon_text := ""  # optional big emoji/glyph shown above the text
 @export var font_size := 56
 
 var hover_progress := 0.0
+## Extra pixels around the button that still count as "over" once hovering started.
+const HOVER_MARGIN := 30.0
+static var _all: Array[HoverButton] = []
 var _cooldown := 0.0
 var _hovering := false
 var _pulse := 0.0
@@ -39,6 +42,14 @@ func _apply_styles() -> void:
 	add_theme_constant_override("outline_size", 12)
 
 
+func _enter_tree() -> void:
+	_all.append(self)
+
+
+func _exit_tree() -> void:
+	_all.erase(self)
+
+
 func set_color(c: Color) -> void:
 	base_color = c
 	_apply_styles()
@@ -49,7 +60,16 @@ func _process(dt: float) -> void:
 	var overlay := get_node_or_null("/root/Overlay")
 	var over := false
 	if overlay != null and overlay.cursor_active and is_visible_in_tree() and not disabled:
-		over = get_global_rect().has_point(overlay.cursor_position)
+		# Hysteresis: once hovering, a small wobble past the edge does not reset the dwell.
+		var cp: Vector2 = overlay.cursor_position
+		over = get_global_rect().has_point(cp)
+		if not over and _hovering and get_global_rect().grow(HOVER_MARGIN).has_point(cp):
+			over = true
+			for other: HoverButton in _all:
+				if other != self and other.is_visible_in_tree() and not other.disabled \
+						and other.get_global_rect().has_point(cp):
+					over = false
+					break
 		# Buttons under a modal dialog must not react.
 		if over and overlay.modal_open and not overlay.is_ancestor_of(self):
 			over = false
@@ -58,13 +78,15 @@ func _process(dt: float) -> void:
 			_hovering = true
 			Audio.play_sfx("hover")
 		hover_progress += dt / dwell_time
+		overlay.report_hover(minf(hover_progress, 1.0))
 		if hover_progress >= 1.0:
 			hover_progress = 0.0
 			_cooldown = 1.0
 			emit_signal("pressed")
 	else:
 		_hovering = false
-		hover_progress = maxf(0.0, hover_progress - dt * 3.0)
+		# Decay slowly enough that a brief tracking dropout keeps most of the progress.
+		hover_progress = maxf(0.0, hover_progress - dt * 1.5)
 	var target := 1.08 if _hovering else 1.0
 	_pulse += dt
 	scale = scale.lerp(Vector2.ONE * target, clampf(dt * 12.0, 0.0, 1.0))

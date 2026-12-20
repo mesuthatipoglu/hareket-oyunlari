@@ -229,9 +229,9 @@ func _start_level(lv: int) -> void:
 	combo_t = 0.0
 	mission_ci = -1
 	mission_hits = 0
-	_p_interval = difficulty(1.45, 0.5)
-	_p_alive = int(difficulty(5.0, 13.0))
-	_p_speed = difficulty(115.0, 255.0)
+	_p_interval = difficulty(1.05, 0.45)
+	_p_alive = int(difficulty(6.0, 13.0))
+	_p_speed = difficulty(170.0, 285.0)
 	_p_radius = difficulty(105.0, 64.0)
 	_p_xhalf = difficulty(470.0, 860.0)
 	_p_sway = difficulty(16.0, 55.0)
