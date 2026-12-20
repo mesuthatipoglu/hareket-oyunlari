@@ -38,11 +38,15 @@ func _ready() -> void:
 		_player_buttons[id] = b
 	_refresh_players()
 
-	# Game cards
+	# Game cards (+ one cell for the camera view): 4 per row, 5 smaller ones when there are many
+	var cells := Games.games.size() + 1
+	var cols := 4 if cells <= 8 else 5
+	var card_size := Vector2(400, 300) if cols == 4 else Vector2(342, 268)
+	var hsep := 36 if cols == 4 else 26
 	_grid = GridContainer.new()
-	_grid.columns = 4
-	_grid.add_theme_constant_override("h_separation", 36)
-	_grid.add_theme_constant_override("v_separation", 30)
+	_grid.columns = cols
+	_grid.add_theme_constant_override("h_separation", hsep)
+	_grid.add_theme_constant_override("v_separation", 30 if cols == 4 else 24)
 	_grid.set_anchors_preset(Control.PRESET_CENTER)
 	add_child(_grid)
 	var i := 0
@@ -50,7 +54,8 @@ func _ready() -> void:
 		var card := GameCard.new()
 		card.info = info
 		card.base_color = info.color if info.color != Color.BLACK else UIStyle.GAME_COLORS[i % 7]
-		card.custom_minimum_size = Vector2(400, 300)
+		card.custom_minimum_size = card_size
+		card.compact = cols > 4
 		card.pressed.connect(Games.start_game.bind(info.id))
 		_grid.add_child(card)
 		i += 1
@@ -61,9 +66,9 @@ func _ready() -> void:
 	var cam := CameraView.new()
 	cam.caption = "Kamera"
 	cam.caption_size = 28
-	cam.custom_minimum_size = Vector2(400, 300)
+	cam.custom_minimum_size = card_size
 	_grid.add_child(cam)
-	_grid.position = Vector2(960 - (400 * 4 + 36 * 3) / 2.0, 290)
+	_grid.position = Vector2(960 - (card_size.x * cols + hsep * (cols - 1)) / 2.0, 290 if cols == 4 else 282)
 
 	# Bottom row: calibration, settings, quit
 	var bottom := HBoxContainer.new()
