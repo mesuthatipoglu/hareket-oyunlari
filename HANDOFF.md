@@ -77,6 +77,7 @@ docs/GAME_API.md      oyun yazma rehberi (kurallar, API, test yöntemi)
 | sehir_kosusu | Şehir Koşusu | 3 şerit koşu; ortak motor games/kosu_ortak |
 | kar_kosusu | Karlı Dağ Kaçışı | kızak; rampada kollar açık = hareket bonusu |
 | balon_patlat | Balon Patlat | elle dokun; renk görevi, yıldız/altın balon |
+| meyve_dilimle | Meyve Dilimle | eli savurarak uçan meyveleri kes (özgün tasarım); kodla üretilmiş 3B meyveler, kesilince içi görünür |
 | kaleci | Minik Kaleci | 3B saha, eldivenle kurtarma |
 | sekil_duvari | Şekil Duvarı | 13 poz, duvardaki deliğe uy |
 | dans | Dans Partisi | ritme senkron poz kartları (beats.json) |
@@ -95,7 +96,7 @@ godot --headless --path game res://games/<id>/tests/<test>.tscn             # oy
 tools/shot.sh /tmp/a.png 8 --goto=game:<id> --sim-actions=right,jump,crouch   # ekran görüntüsü (Linux/Xvfb)
 ```
 Oyun testleri: sehir_kosusu/tests/test_sehir_kosusu, kar_kosusu/tests/test_kar_kosusu,
-balon_patlat/tests/test_balon_patlat, kaleci/tests/test_kaleci, sekil_duvari/tests/test_poses
+balon_patlat/tests/test_balon_patlat, meyve_dilimle/tests/test_meyve_dilimle, kaleci/tests/test_kaleci, sekil_duvari/tests/test_poses
 ve test_level, dans/tests/test_poses ve test_dans, kus/tests/test_flap ve test_kus.
 Son durumda hepsi geçiyor; isabet testi Kinect / tek webcam / Kinect+webcam / iki webcam için
 çocuk ve yetişkin boylarında %99-100, yanlış alarm 0 (sanal veriyle).
@@ -117,6 +118,18 @@ Gerçek veriyi kaydetmek için: `KinectBridge.exe --record kayit.jsonl`, oynatma
    direğinin arkasında kısmen kalıyor; Türkçe sesli yönlendirme yok.
 5. Hız ayarı (2026-12-20, kullanıcı "çok yavaş" dedi): koşu 11.5→20 m/sn (eskiden 9→19), balon
    170→285 px/sn, şekil duvarı/kaleci/kuş biraz hızlandı. Gerçek denemeden sonra tekrar bakılmalı.
+
+## Meyve Dilimle (2026-12-20)
+- Meyveler hazır model değil: `md_mesh.gd` 11 meyve + altın elma, buz kristali, gökkuşağı yıldızı,
+  diken topu üretir. `md_fruit.gdshader` kabuğu ve kesik yüzü çizer: kesik yarım, kesme düzleminin
+  arkasındaki arka yüzleri gösterir; gölgelendirici bakış ışınının düzlemi kestiği noktada meyvenin
+  içini (kabuk, çekirdek, dilimler) boyar. Böylece her yönden kesim gerçek bir kesit gibi görünür.
+  Kesim bilgisi örnek başına (`instance uniform cut`), malzeme türe göre paylaşılır.
+- El izi, meyve suyu, kıvılcım, yazılar 2B ve havuzlu (tek çizim). Kesmek için el hızı eşiği
+  (`_thresh`, bölüm ve yaşa göre); 1. bölümde (4-5 yaşta 3. bölüme kadar) dokunmak da keser.
+- Testteki "bot çocuk" (`bot_play`) yavaş, geç tepki veren, ekranın ortasına uzanabilen bir çocukla
+  bölümlerin bitirilebildiğini denetler. Menü 9+ kartta 5 sütuna geçer.
+- `tests/preview.tscn`: tüm meyveleri bütün ve kesik çizer (/tmp/md_preview.png), görsel ayar için.
 
 ## Kurallar (değiştirme)
 - Hiçbir oyun "iki el başın üstünde birleşik" pozu istememeli (çıkış hareketi).

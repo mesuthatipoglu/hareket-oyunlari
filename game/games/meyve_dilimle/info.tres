@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="GameInfo" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://core/game_info.gd" id="1"]
+
+[ext_resource type="Texture2D" path="res://games/meyve_dilimle/icon.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "meyve_dilimle"
+title = "Meyve Dilimle"
+description = "Uçan meyveleri elinle kes, meyve suyu yap!"
+how_to_play = "Meyveler havaya fırlıyor. Elini hızlıca meyvenin içinden geçir: dilimle! Bardağı doldur. Dikenli toplara dokunma. Altın elma çok puan verir, buz kristali zamanı yavaşlatır, gökkuşağı yıldızı meyve yağmuru başlatır."
+scene = "res://games/meyve_dilimle/meyve_dilimle.tscn"
+color = Color(1, 0.42, 0.3, 1)
+icon = ExtResource("2")
+order = 35
+max_level = 10
