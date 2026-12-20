@@ -7,7 +7,7 @@ Bu dosya, işi devralacak bir yapay zekâ ajanı ya da geliştirici içindir. Ö
 TV karşısında ayakta oynanan, Kinect tarzı hareket oyunları koleksiyonu. Hedef kitle 4 ve 8
 yaşındaki çocuklar, yetişkinler de oynayabilir (algılama boya göre ölçeklenir). Arayüz
 Türkçe. Menüde el imleciyle gezilir (eli düğmenin üstünde tutunca seçer). Oyundan çıkış:
-**iki eli başın üstünde birleştirip 2 sn tutmak**, ardından "Evet" onayı (klavyede Esc).
+**iki eli başın üstünde birleştirip 2 sn tutmak**, soru sormadan menüye döner (klavyede Esc).
 
 ## Kurulum (Windows laptop)
 1. **Godot 4.8** (standart sürüm, .NET değil): https://godotengine.org/download
