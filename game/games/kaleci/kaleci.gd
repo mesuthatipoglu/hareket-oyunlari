@@ -207,8 +207,8 @@ func _pick_target() -> Vector2:
 
 
 func _next_shot() -> void:
-	_spawn_cd = difficulty(4.0, 2.3) * randf_range(0.9, 1.15)
-	var fl := difficulty(2.1, 0.85) * randf_range(0.95, 1.05)
+	_spawn_cd = difficulty(3.2, 2.1) * randf_range(0.9, 1.15)
+	var fl := difficulty(1.8, 0.85) * randf_range(0.95, 1.05)
 	var k := 0
 	if level >= 6:
 		k = randi() % 2

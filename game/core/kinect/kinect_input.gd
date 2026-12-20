@@ -44,6 +44,10 @@ var sim_primary_z_scale := 1.0
 var sim_hand_uv = null
 
 var _udp := PacketPeerUDP.new()
+## Camera previews ("what the camera sees") from the bridges, on port + 1.
+var _pv_udp := PacketPeerUDP.new()
+## src -> {"kind": "J"/"K", "data": PackedByteArray, "w", "h", "time", "tex": ImageTexture, "dirty"}
+var _previews := {}
 var _pids: Array[int] = []
 var _replay_lines: PackedStringArray = []
 var _replay_idx := 0
@@ -74,6 +78,7 @@ func _ready() -> void:
 			camera_python = a.substr(16)
 	if port > 0:
 		_udp.bind(port, "127.0.0.1")
+		_pv_udp.bind(port + 1, "127.0.0.1")
 	if want_bridges and source == Source.LIVE and port > 0:
 		start_bridges.call_deferred()
 
@@ -122,7 +127,8 @@ func start_bridges() -> void:
 	if use_kinect and OS.get_name() == "Windows":
 		var kp := kinect_bridge_path()
 		if kp != "":
-			_pids.append(OS.create_process(kp, ["--port", str(port), "--quiet"], false))
+			_pids.append(OS.create_process(kp, ["--port", str(port), "--quiet",
+				"--parent-pid", str(OS.get_process_id())], false))
 		else:
 			push_warning("KinectBridge.exe bulunamadı.")
 	if not cams.is_empty():
@@ -135,7 +141,7 @@ func start_bridges() -> void:
 				ids.append(str(c))
 			var hfov: float = cfg.camera_hfov if cfg else 70.0
 			_pids.append(OS.create_process(cmd[0], [cmd[1], "--cams", ",".join(ids),
-				"--port", str(port), "--hfov", str(hfov)], false))
+				"--port", str(port), "--hfov", str(hfov), "--parent-pid", str(OS.get_process_id())], false))
 	_src.clear()
 
 
@@ -236,6 +242,7 @@ func step(dt: float) -> void:
 	match source:
 		Source.LIVE:
 			got = _poll_udp()
+			_poll_previews()
 		Source.SIM:
 			_drive_sim_from_keyboard()
 			got = _sim_packets(dt)
@@ -297,6 +304,81 @@ func _poll_udp() -> bool:
 		if not p["heartbeat"]:
 			got = true
 	return got
+
+
+# --- Camera previews ------------------------------------------------------------------
+
+func _poll_previews() -> void:
+	# Only the newest datagram per source matters; older ones are skipped without decoding.
+	while _pv_udp.get_available_packet_count() > 0:
+		var pk := _pv_udp.get_packet()
+		if pk.size() < 8 or pk[0] != 72 or pk[1] != 79 or pk[2] != 80 or pk[3] != 86:  # "HOPV"
+			continue
+		var n := pk[4]
+		if pk.size() < 6 + n + 1:
+			continue
+		var src := pk.slice(5, 5 + n).get_string_from_ascii()
+		var kind := char(pk[5 + n])
+		var e: Dictionary = _previews.get(src, {})
+		if e.is_empty():
+			_previews[src] = e
+		e["time"] = _time
+		e["kind"] = kind
+		e["dirty"] = true
+		if kind == "K":
+			var o := 6 + n
+			if pk.size() < o + 4:
+				continue
+			e["w"] = pk[o] | (pk[o + 1] << 8)
+			e["h"] = pk[o + 2] | (pk[o + 3] << 8)
+			e["data"] = pk.slice(o + 4)
+		else:
+			e["data"] = pk.slice(6 + n)
+
+
+## Sources that sent a preview image in the last 1.5 s, Kinect first.
+func preview_sources() -> PackedStringArray:
+	var out: PackedStringArray = []
+	for k in _previews.keys():
+		if _time - float(_previews[k]["time"]) < 1.5:
+			out.append(k)
+	out.sort()
+	if out.has("kinect"):
+		out.remove_at(out.find("kinect"))
+		out.insert(0, "kinect")
+	return out
+
+
+## Latest preview of a source as a texture (decoded on demand), or null.
+## Kinect previews are coded greyscale images (see KinectBridge): draw them with camera_view.gdshader.
+func preview_texture(src: String) -> Texture2D:
+	var e: Dictionary = _previews.get(src, {})
+	if e.is_empty():
+		return null
+	if e.get("dirty", false):
+		e["dirty"] = false
+		var img: Image = null
+		if e["kind"] == "K":
+			var w: int = e["w"]
+			var h: int = e["h"]
+			var data: PackedByteArray = e["data"]
+			if w > 0 and h > 0 and data.size() == w * h:
+				img = Image.create_from_data(w, h, false, Image.FORMAT_L8, data)
+		else:
+			img = Image.new()
+			if img.load_jpg_from_buffer(e["data"]) != OK:
+				img = null
+		if img != null:
+			var tex: ImageTexture = e.get("tex")
+			if tex != null and tex.get_size() == Vector2(img.get_size()) and tex.get_format() == img.get_format():
+				tex.update(img)
+			else:
+				e["tex"] = ImageTexture.create_from_image(img)
+	return e.get("tex")
+
+
+func preview_kind(src: String) -> String:
+	return str(_previews.get(src, {}).get("kind", ""))
 
 
 func _sim_packets(dt: float) -> bool:
@@ -473,9 +555,15 @@ func _fuse() -> void:
 				s["align"] = Vector3.ZERO
 			var align: Vector3 = s["align"]
 			var sw: float = source_weight.get(name, 0.7)
+			# The Kinect measures depth and is fast: where it tracks a joint well, webcams (which
+			# estimate depth and may lag a few frames) would only add noise and delay. They fill in
+			# the joints the Kinect cannot see (occluded / inferred).
+			var kinect_ref := primary == "kinect" and name != primary
 			for i in KJ.COUNT:
 				var st := bf.states[i]
 				var w := sw * (1.0 if st == KJ.TRACKED else (0.25 if st == KJ.INFERRED else 0.0))
+				if kinect_ref and pb.states[i] == KJ.TRACKED:
+					w = 0.0
 				if w > 0.0:
 					fused[i] += (wj[i] + align) * w
 					wsum[i] += w

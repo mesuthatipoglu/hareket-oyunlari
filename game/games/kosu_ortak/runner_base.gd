@@ -583,10 +583,11 @@ func _start_level(lv: int) -> void:
 
 ## Level parameters.
 func speed_setup() -> void:
-	base_speed = difficulty(9.0, 19.0)
+	# Level 1 is still gentle for a 4 year old, but no longer a slow walk (was 9 -> 19 m/s).
+	base_speed = difficulty(11.5, 20.0)
 	var secs := 62.0 + (level - 1) * 3.4
 	goal = base_speed * secs * 0.94
-	speed = base_speed * 0.7
+	speed = base_speed * 0.85
 
 
 func _recycle_chunk_content(c: Node3D, idx: int) -> void:
@@ -863,7 +864,7 @@ func _game_process(delta: float) -> void:
 	t_run += dt
 	_banner_cool = maxf(0.0, _banner_cool - dt)
 	# --- speed
-	var target := base_speed * clampf(0.7 + t_run / 10.0 * 0.3, 0.7, 1.0)
+	var target := base_speed * clampf(0.85 + t_run / 6.0 * 0.15, 0.85, 1.0)
 	if ending >= 0.0:
 		target = 0.0
 	elif stumble > 0.0:

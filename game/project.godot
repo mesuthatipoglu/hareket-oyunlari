@@ -17,6 +17,7 @@ Audio="*res://core/audio/audio_manager.gd"
 Games="*res://core/game_manager.gd"
 Overlay="*res://core/ui/overlay.tscn"
 DevTools="*res://core/dev_tools.gd"
+Quality="*res://core/quality.gd"
 
 [display]
 

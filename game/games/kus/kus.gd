@@ -614,7 +614,7 @@ func popup(text: String, color := Color("ffd23c"), pos := Vector2(960, 430), siz
 func _start_level(lv: int) -> void:
 	level = lv
 	_rng.seed = lv * 7717 + 31
-	speed = difficulty(6.6, 11.0)
+	speed = difficulty(7.6, 11.5)
 	sink = difficulty(0.55, 1.1)
 	var n_rings := int(round(difficulty(16, 34)))
 	var spacing := difficulty(26.0, 24.0)

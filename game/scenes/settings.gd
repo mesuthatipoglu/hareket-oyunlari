@@ -48,8 +48,8 @@ func _ready() -> void:
 
 	# --- Sound (right column) ---
 	var right := VBoxContainer.new()
-	right.position = Vector2(1180, 190)
-	right.add_theme_constant_override("separation", 18)
+	right.position = Vector2(1180, 170)
+	right.add_theme_constant_override("separation", 10)
 	add_child(right)
 	var sh := UIStyle.label("Ses", 52)
 	sh.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -59,6 +59,7 @@ func _ready() -> void:
 	right.add_child(_volume_row("Müzik", _music_label, "music_volume"))
 	right.add_child(_volume_row("Efekt", _sfx_label, "sfx_volume"))
 	_update_volume_labels()
+	right.add_child(_quality_row())
 
 	var ph := UIStyle.label("Oyuncular", 52)
 	ph.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -68,7 +69,7 @@ func _ready() -> void:
 
 	var back := _button("Geri", UIStyle.BLUE, Games.go_menu, Vector2(380, 130))
 	back.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	back.position = Vector2(-440, -180)
+	back.position = Vector2(-440, -160)
 	add_child(back)
 
 
@@ -158,10 +159,10 @@ func _volume_row(label: String, value_label: Label, prop: String) -> HBoxContain
 	l.custom_minimum_size = Vector2(170, 100)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	r.add_child(l)
-	r.add_child(_button("−", UIStyle.PINK, func() -> void: _change_volume(prop, -0.1), Vector2(110, 100)))
+	r.add_child(_button("−", UIStyle.PINK, func() -> void: _change_volume(prop, -0.1), Vector2(110, 92)))
 	value_label.custom_minimum_size = Vector2(130, 100)
 	r.add_child(value_label)
-	r.add_child(_button("+", UIStyle.GREEN, func() -> void: _change_volume(prop, 0.1), Vector2(110, 100)))
+	r.add_child(_button("+", UIStyle.GREEN, func() -> void: _change_volume(prop, 0.1), Vector2(110, 92)))
 	return r
 
 
@@ -177,6 +178,25 @@ func _update_volume_labels() -> void:
 	_sfx_label.text = "%d%%" % int(Config.sfx_volume * 100)
 
 
+## Graphics quality (lowered automatically when the PC is slow; parents can change it here).
+func _quality_row() -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 20)
+	var names := ["Yüksek", "Orta", "Düşük"]
+	var l := UIStyle.label("", 40)
+	l.custom_minimum_size = Vector2(330, 100)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var upd := func(d: int) -> void:
+		if d != 0:
+			Quality.set_level(Quality.level + d)
+		l.text = "Görüntü: " + names[Quality.level]
+	upd.call(0)
+	r.add_child(l)
+	r.add_child(_button("−", UIStyle.PINK, upd.bind(1), Vector2(110, 92)))
+	r.add_child(_button("+", UIStyle.GREEN, upd.bind(-1), Vector2(110, 92)))
+	return r
+
+
 func _age_row(id: String) -> HBoxContainer:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 20)
@@ -189,6 +209,6 @@ func _age_row(id: String) -> HBoxContainer:
 		p["age"] = clampi(int(p.get("age", 6)) + d, 3, 12)
 		Config.save_settings()
 		l.text = "%s: %d yaş" % [p.get("name", id), int(p["age"])]
-	r.add_child(_button("−", UIStyle.PINK, upd.bind(-1), Vector2(110, 100)))
-	r.add_child(_button("+", UIStyle.GREEN, upd.bind(1), Vector2(110, 100)))
+	r.add_child(_button("−", UIStyle.PINK, upd.bind(-1), Vector2(110, 92)))
+	r.add_child(_button("+", UIStyle.GREEN, upd.bind(1), Vector2(110, 92)))
 	return r

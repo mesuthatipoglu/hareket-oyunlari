@@ -16,6 +16,8 @@ var _max_step := 0.0
 var _max_jump := 0.0
 var _check_labels: Array[Label] = []
 var _done_button: HoverButton
+var _skip_button: HoverButton
+var _camera_view: CameraView
 
 const STEPS := [
 	["Kameranın karşısına geç", "Bütün vücudun ekranda görünsün."],
@@ -31,49 +33,79 @@ const STEPS := [
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(MenuBackground.new())
-	Overlay.cursor_enabled = false
+	# The hand cursor works on every step (skip / menu buttons); during the movement steps the
+	# hands are down, so it stays out of the way.
+	Overlay.cursor_enabled = true
 	Overlay.presence_prompts = false
 
+	# Right: what the camera sees (live picture / depth image with the detected body).
+	_camera_view = CameraView.new()
+	_camera_view.fallback_avatar = false
+	_camera_view.position = Vector2(1000, 40)
+	_camera_view.size = Vector2(880, 660)
+	add_child(_camera_view)
+
+	# Middle: the player as a cartoon figure (moves with them).
 	_avatar = SkeletonAvatar.new()
-	_avatar.position = Vector2(1060, 130)
-	_avatar.size = Vector2(760, 900)
+	_avatar.position = Vector2(560, 400)
+	_avatar.size = Vector2(420, 640)
 	_avatar.follow_position = true
 	add_child(_avatar)
 
-	_title = UIStyle.label("", 88, UIStyle.YELLOW, 18)
-	_title.position = Vector2(60, 60)
-	_title.size = Vector2(1000, 260)
+	_title = UIStyle.label("", 80, UIStyle.YELLOW, 18)
+	_title.position = Vector2(60, 40)
+	_title.size = Vector2(920, 210)
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	add_child(_title)
-	_hint = UIStyle.label("", 52)
-	_hint.position = Vector2(60, 320)
-	_hint.size = Vector2(1000, 140)
+	_hint = UIStyle.label("", 48)
+	_hint.position = Vector2(60, 250)
+	_hint.size = Vector2(920, 130)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	add_child(_hint)
 
 	_checks = VBoxContainer.new()
-	_checks.position = Vector2(80, 500)
-	_checks.add_theme_constant_override("separation", 4)
+	_checks.position = Vector2(60, 400)
+	_checks.add_theme_constant_override("separation", 2)
 	add_child(_checks)
 	for s in STEPS:
-		var l := UIStyle.label("○  " + s[0], 40, Color(1, 1, 1, 0.5), 8)
+		var l := UIStyle.label("○  " + s[0], 34, Color(1, 1, 1, 0.5), 8)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_checks.add_child(l)
 		_check_labels.append(l)
 
-	_done_button = HoverButton.new()
-	_done_button.text = "Bitti"
-	_done_button.base_color = UIStyle.GREEN
-	_done_button.font_size = 72
-	_done_button.custom_minimum_size = Vector2(420, 220)
-	_done_button.size = Vector2(420, 220)
-	_done_button.position = Vector2(1450, 140)
+	_skip_button = _make_button("Bu adımı geç", UIStyle.PURPLE, Vector2(1000, 760), Vector2(420, 160), 46)
+	_skip_button.dwell_time = 1.5
+	_skip_button.pressed.connect(_skip)
+	var menu := _make_button("Menüye dön", UIStyle.BLUE, Vector2(1460, 760), Vector2(420, 160), 46)
+	menu.dwell_time = 1.5
+	menu.pressed.connect(Games.go_menu)
+
+	_done_button = _make_button("Bitti", UIStyle.GREEN, Vector2(1000, 740), Vector2(420, 220), 72)
 	_done_button.visible = false
 	_done_button.pressed.connect(_finish)
-	add_child(_done_button)
 	_set_step(0)
+
+
+func _make_button(text: String, color: Color, pos: Vector2, sz: Vector2, font: int) -> HoverButton:
+	var b := HoverButton.new()
+	b.text = text
+	b.base_color = color
+	b.font_size = font
+	b.custom_minimum_size = sz
+	b.size = sz
+	b.position = pos
+	add_child(b)
+	return b
+
+
+## Skips the current step (e.g. the camera cannot see the feet); measurements keep their defaults.
+func _skip() -> void:
+	if _step < 6:
+		if _step == 1:
+			Kinect.body.center_locked = false
+		_set_step(_step + 1)
 
 
 func _exit_tree() -> void:
@@ -84,6 +116,8 @@ func _set_step(i: int) -> void:
 	_step = i
 	_t = 0.0
 	_ok_t = 0.0
+	_max_step = 0.0
+	_max_jump = 0.0
 	if i < STEPS.size():
 		_title.text = STEPS[i][0]
 		_hint.text = STEPS[i][1]
@@ -101,8 +135,8 @@ func _set_step(i: int) -> void:
 	if i > 0:
 		Audio.play_sfx("star")
 	if i == 6:
-		Overlay.cursor_enabled = true
 		_done_button.visible = true
+		_skip_button.visible = false
 
 
 func _process(dt: float) -> void:
@@ -124,7 +158,12 @@ func _process(dt: float) -> void:
 				_hint.text = "Süper! Öyle kal..."
 			else:
 				_ok_t = 0.0
-				_hint.text = STEPS[0][1] if dist_ok else ("Biraz geri git" if b.distance() <= 1.5 else "Biraz yaklaş")
+				if not dist_ok:
+					_hint.text = "Biraz geri git" if b.distance() <= 1.5 else "Biraz yaklaş"
+				elif not feet_ok:
+					_hint.text = "Ayakların görünmüyor, biraz geri git."
+				else:
+					_hint.text = "Seni görüyorum! Bir an kıpırdamadan dur."
 			if _ok_t > 1.0:
 				_set_step(1)
 		1:
@@ -185,9 +224,15 @@ func _profile() -> Dictionary:
 
 
 func _finish() -> void:
-	Config.save_settings()
 	var b: BodyState = Kinect.body
 	var prof := _profile()
+	# Steps may have been skipped: always store a height so the first-run calibration is not
+	# forced again on the next start.
+	if not prof.has("height") and b.tracked and b.has_baseline:
+		prof["height"] = snappedf(b.height, 0.01)
+	elif not prof.has("height"):
+		prof["height"] = 0.0
+	Config.save_settings()
 	b.step_hint = float(prof.get("step", 0.0))
 	b.jump_hint = float(prof.get("jump", 0.0))
 	Audio.play_sfx("win")

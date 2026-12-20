@@ -16,7 +16,7 @@ var debug_to := 0.0
 
 func _stat(name: String) -> Dictionary:
 	if not results.has(name):
-		results[name] = {"expected": 0, "hit": 0, "false": 0}
+		results[name] = {"expected": 0, "hit": 0, "false": 0, "lat": 0.0}
 	return results[name]
 
 
@@ -141,6 +141,11 @@ func run(host: Node, trials := 60, seed := 12345, mode := "kinect") -> Dictionar
 			var n := _count(events, s[3], s[1], s[2] + 0.05)
 			if n >= 1:
 				st["hit"] += 1
+				# Time from the start of the movement to the detection (includes the movement itself).
+				for e in events:
+					if e[1] == s[3] and e[0] >= s[1]:
+						st["lat"] += e[0] - s[1]
+						break
 			else:
 				log_lines.append("MISS trial=%d %s h=%.2f noise=%.3f tilt=%.1f sens=%.2f z=%.2f" % [
 					trial, s[0], height, child.noise, child.rig.sensor_tilt_deg, child.rig.sensor_height, child.rig.root.z])

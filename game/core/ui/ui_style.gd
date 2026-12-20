@@ -24,11 +24,15 @@ static func font() -> Font:
 	return _font
 
 
+static var _bold: FontVariation
+
+
 static func bold_font() -> Font:
-	var f := FontVariation.new()
-	f.base_font = font()
-	f.variation_opentype = {"wght": 800}
-	return f
+	if _bold == null:
+		_bold = FontVariation.new()
+		_bold.base_font = font()
+		_bold.variation_opentype = {"wght": 800}
+	return _bold
 
 
 static func panel(color: Color, radius := 36, border := 0, border_color := Color.WHITE) -> StyleBoxFlat:

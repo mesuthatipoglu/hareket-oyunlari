@@ -65,11 +65,13 @@ func _init() -> void:
 	_raw_prev2.resize(KJ.COUNT)
 	for i in KJ.COUNT:
 		# Hands get a bit more smoothing; the trunk stays responsive for jump/duck.
+		# Higher beta = less lag while moving (the filter opens up with speed); jitter at rest is
+		# still removed by min_cutoff.
 		var mc := 2.5
-		var beta := 1.2
+		var beta := 1.5
 		if i in [KJ.HAND_L, KJ.HAND_R, KJ.HANDTIP_L, KJ.HANDTIP_R, KJ.THUMB_L, KJ.THUMB_R, KJ.WRIST_L, KJ.WRIST_R]:
 			mc = 1.8
-			beta = 1.0
+			beta = 1.6
 		_filters.append(OneEuroVec3.new(mc, beta, 1.0))
 		_base_cutoff.append(mc)
 
@@ -154,7 +156,7 @@ func update(world: PackedVector3Array, p_states: PackedInt32Array, hl: int, hr: 
 	_raw_prev2[KJ.SPINE_BASE] = raw[KJ.SPINE_BASE]
 	_raw_prev2[KJ.SPINE_SHOULDER] = raw[KJ.SPINE_SHOULDER]
 	# Smooth more when the source is noisy (webcam), keep the Kinect responsive.
-	var k := clampf(0.009 / maxf(noise, 0.004), 0.3, 1.0)
+	var k := clampf(0.009 / maxf(noise, 0.004), 0.45, 1.0)
 	for i in KJ.COUNT:
 		_filters[i].min_cutoff = _base_cutoff[i] * k
 	for i in KJ.COUNT:
